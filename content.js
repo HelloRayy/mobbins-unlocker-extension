@@ -1,0 +1,1177 @@
+(() => {
+  if (window.__mobbinUnlockerLoaded) return;
+  window.__mobbinUnlockerLoaded = true;
+
+  const MAX_CONCURRENCY = 5;
+  const CACHE_PREFIX = 'mobbinUnlocker:v1:';
+  const CACHE_TTL = 6 * 60 * 60 * 1000;
+  const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+  const state = {
+    href: '',
+    route: null,
+    appName: '',
+    platform: '',
+    screens: [],
+    screenMeta: new Map(),
+    cache: new Map(),
+    inflight: new Map(),
+    appLoading: false,
+    appError: null,
+    appLoadedKey: null,
+    launcherHidden: false,
+    overlayOpen: false,
+    lightboxIndex: null,
+    loadedCount: 0,
+    concurrency: 0,
+    queue: [],
+    prefetchEpoch: 0,
+    observer: null,
+    keyHandler: null,
+    lastFocus: null
+  };
+
+  const FONT_LINK_ID = 'mobbin-unlocker-fonts';
+
+  const CSS = `
+    :host {
+      --ground: #0a0a0a;
+      --surface: #141414;
+      --surface-2: #181818;
+      --surface-hover: #242424;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.16);
+      --ink: #f4f4f5;
+      --ink-soft: #9a9a9d;
+      --ink-muted: #6b6b6f;
+      --accent: #ffffff;
+      --sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --ease: cubic-bezier(.2, .8, .2, 1);
+      all: initial;
+      font-family: var(--sans);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    button, a { font-family: var(--sans); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    /* ---------- FAB ---------- */
+    .fab {
+      position: fixed; right: 22px; bottom: 22px; z-index: 2147483646;
+      display: inline-flex; align-items: center; gap: 8px;
+      height: 40px; padding: 0 16px; border-radius: 9999px;
+      background: var(--accent); color: var(--ground);
+      border: 1px solid rgba(255,255,255,.2);
+      font: 600 13px/1 var(--sans); letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: transform 140ms var(--ease), opacity 160ms var(--ease), background 140ms var(--ease);
+      opacity: 1; pointer-events: auto;
+    }
+    .fab:hover { background: #e8e8ea; transform: translateY(-1px); }
+    .fab:active { transform: scale(0.96); }
+    .fab.is-hidden { opacity: 0; pointer-events: none; transform: translateY(8px) scale(0.95); }
+    .fab svg { width: 14px; height: 14px; flex: none; }
+    .fab .count {
+      background: var(--ground); color: var(--ink);
+      font: 500 10.5px/1 var(--mono); font-variant-numeric: tabular-nums;
+      padding: 4px 7px; border-radius: 9999px;
+    }
+    .fab .count[hidden] { display: none; }
+
+    /* ---------- Launcher card (card.html taste) ---------- */
+    .launcher {
+      position: fixed; right: 22px; bottom: 22px; z-index: 2147483646;
+      width: min(340px, calc(100vw - 32px));
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex; flex-direction: column; gap: 14px;
+      color: var(--ink);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+      transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    }
+    .launcher.is-hidden { display: none; }
+    .l-hdr { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .l-title { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+    .l-sub { font-size: 12px; color: var(--ink-soft); margin-top: 2px; line-height: 1.35; }
+    .l-sub.error { color: #fca5a5; }
+    .icon-btn {
+      width: 26px; height: 26px; flex: none;
+      border-radius: 9999px; border: 1px solid var(--line);
+      background: var(--surface-2); color: var(--ink-soft);
+      display: grid; place-items: center;
+      font: 400 16px/1 var(--sans); cursor: pointer; padding: 0;
+      transition: color 120ms, border-color 120ms, background 120ms;
+    }
+    .icon-btn:hover { color: var(--ink); border-color: var(--line-strong); background: var(--surface-hover); }
+    .l-actions { display: flex; gap: 8px; }
+    .btn {
+      height: 36px; border-radius: 9999px;
+      font: 600 12.5px/1 var(--sans); letter-spacing: -0.01em;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      text-decoration: none; white-space: nowrap; padding: 0 14px;
+      transition: transform 120ms var(--ease), background 140ms, border-color 140ms, color 140ms;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn[disabled] { opacity: .55; cursor: default; }
+    .btn-primary { flex: 1; background: var(--accent); color: var(--ground); border: 0; font-weight: 600; }
+    .btn-primary:not([disabled]):hover { background: #e8e8ea; }
+    .btn-secondary {
+      background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); font-weight: 500;
+    }
+    .btn-secondary:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+
+    /* ---------- Gallery overlay ---------- */
+    .overlay {
+      position: fixed; inset: 0; z-index: 2147483647; display: none;
+      flex-direction: column; background: rgba(5, 5, 5, .97);
+      color: var(--ink); font: 400 13px/1.45 var(--sans);
+    }
+    .overlay.open { display: flex; animation: fadeIn 180ms var(--ease); }
+    .ov-hdr {
+      flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 14px; border-bottom: 1px solid var(--line); background: var(--ground);
+    }
+    .ov-title-wrap { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .ov-title { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-sub { font-family: var(--mono); font-size: 10.5px; color: var(--ink-muted); white-space: nowrap; }
+    .ov-acts { display: flex; align-items: center; gap: 6px; }
+    .ghost {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--surface-2); border: 1px solid var(--line); color: var(--ink);
+      border-radius: 9999px; padding: 6px 11px;
+      font: 500 11px/1 var(--sans); text-decoration: none; cursor: pointer;
+      transition: border-color 120ms, background 120ms;
+    }
+    .ghost:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+    .ov-body { flex: 1; overflow: auto; padding: 14px; position: relative; scrollbar-color: #3f3f46 transparent; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
+    .card {
+      position: relative; aspect-ratio: 1179 / 2556; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--surface);
+      overflow: hidden; cursor: pointer; padding: 0; width: 100%;
+      transition: transform 150ms var(--ease), border-color 150ms var(--ease);
+      text-align: left; content-visibility: auto; contain-intrinsic-size: auto 430px;
+    }
+    .card:hover { border-color: rgba(255, 255, 255, .28); transform: translateY(-2px); }
+    .card:active { transform: scale(0.985); }
+    .card img.shot {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; object-position: top; background: var(--surface);
+      opacity: 0; transition: opacity 220ms var(--ease); z-index: 1;
+    }
+    .card img.shot.loaded { opacity: 1; }
+    .card img.blur-ph {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; object-position: top;
+      filter: blur(12px); transform: scale(1.12); opacity: .85;
+      pointer-events: none; z-index: 0;
+    }
+    .card .ph {
+      position: absolute; inset: 0;
+      background: linear-gradient(100deg, #141414 25%, #242424 50%, #141414 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s ease-in-out infinite;
+    }
+    .card .ph.hide { display: none; }
+    .card .num {
+      position: absolute; top: 5px; left: 5px; z-index: 2;
+      padding: 2px 5px; border-radius: 5px;
+      background: rgba(10, 10, 10, .8); border: 1px solid rgba(255, 255, 255, .14);
+      font: 500 9px/1.15 var(--mono); font-variant-numeric: tabular-nums; color: #fff;
+      opacity: 0; transition: opacity 140ms var(--ease);
+      pointer-events: none;
+    }
+    .card:hover .num, .card:focus-visible .num { opacity: 1; }
+    .card .retry-flag {
+      position: absolute; top: 5px; right: 5px; z-index: 2;
+      width: 18px; height: 18px; border-radius: 9999px;
+      background: rgba(10, 10, 10, .8); border: 1px solid rgba(255, 255, 255, .14);
+      display: grid; place-items: center; color: #fca5a5; font-size: 11px;
+    }
+    .card.err { border-color: rgba(239, 68, 68, .28); background: rgba(239, 68, 68, .07); }
+    .card .err {
+      position: absolute; inset: 0; z-index: 3;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+      padding: 8px; text-align: center;
+      color: #fca5a5; background: rgba(239, 68, 68, .06);
+    }
+    .card .err .err-txt { font: 500 10.5px/1.3 var(--sans); }
+    .card .err .err-sub { font: 400 9.5px/1.3 var(--sans); color: var(--ink-muted); }
+
+    .center {
+      min-height: 45vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 9px; text-align: center; color: var(--ink-soft); font-size: 12px;
+    }
+    .center .zero { font: 500 12px/1 var(--mono); color: var(--ink-muted); }
+    .spin {
+      width: 18px; height: 18px; border-radius: 9999px;
+      border: 2px solid rgba(255, 255, 255, .15); border-top-color: #fff;
+      animation: spin .8s linear infinite;
+    }
+    .err-box {
+      max-width: 420px; margin: 44px auto; padding: 22px 18px;
+      display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+      border: 1px solid rgba(239, 68, 68, .28); background: rgba(239, 68, 68, .07);
+      border-radius: 12px; color: #fca5a5; font-size: 12px;
+    }
+    .err-box .err-txt { font-weight: 600; }
+    .err-box .err-sub { color: var(--ink-soft); font-size: 11px; }
+    .btn-w {
+      margin-top: 4px; background: #fff; color: var(--ground); border: 0;
+      border-radius: 9999px; padding: 8px 15px;
+      font: 600 12px/1 var(--sans); cursor: pointer;
+    }
+    .btn-w:hover { background: #e8e8ea; }
+
+    /* ---------- Lightbox ---------- */
+    .lb {
+      position: fixed; inset: 0; z-index: 2147483647; display: none;
+      flex-direction: column; background: rgba(5, 5, 5, .97);
+      color: var(--ink); font: 400 13px/1.45 var(--sans);
+    }
+    .lb.open { display: flex; animation: fadeIn 180ms var(--ease); }
+    .lb-top {
+      flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--ground);
+    }
+    .lb-meta { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
+    .lb-meta b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lb-cnt { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .lb-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+    .lb-stage {
+      flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; padding: 14px 20px;
+    }
+    .lb-frame {
+      height: 100%; max-height: 100%; display: flex; align-items: center; justify-content: center;
+      min-width: 0; flex: 1;
+    }
+    .lb-frame img {
+      max-width: min(100%, 680px); max-height: 100%; object-fit: contain;
+      border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface);
+      display: block; transition: opacity 200ms var(--ease), filter 200ms var(--ease);
+    }
+    .lb-frame img.preview { filter: blur(1.5px); opacity: .85; }
+    .lb-loading { color: var(--ink-soft); font-size: 12px; padding: 50px 24px; }
+    .nav {
+      width: 32px; height: 32px; flex: none; border-radius: 9999px;
+      border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
+      display: grid; place-items: center; font-size: 18px; line-height: 1; cursor: pointer; padding: 0;
+      transition: opacity 140ms, border-color 140ms, background 140ms;
+    }
+    .nav:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
+    .nav:disabled { opacity: .25; cursor: not-allowed; }
+    .lb-foot {
+      flex: none; padding: 7px 14px; border-top: 1px solid var(--line);
+      display: flex; justify-content: center; flex-wrap: wrap; gap: 12px;
+      font-family: var(--mono); font-size: 10px; color: var(--ink-muted);
+    }
+    kbd {
+      background: var(--surface-2); border: 1px solid var(--line);
+      border-radius: 4px; padding: 1px 5px; color: var(--ink-soft); font-family: var(--mono); font-size: 10px;
+    }
+
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      .fab, .btn, .ghost, .nav, .card, .launcher, .icon-btn { transition: none; }
+      .card .ph { animation: none; background: #1c1c1e; }
+      .spin { animation: none; }
+      .overlay.open, .lb.open { animation: none; }
+    }
+    @media (max-width: 600px) {
+      .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+      .lb-stage { padding: 10px; gap: 6px; }
+    }
+  `;
+
+  const LOCK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+
+  let host, root, fab, fabCount, launcher, lSub, unlockBtn, fullBtn, overlay, ovTitle, ovSub, ovBody, ovStatus, gridEl, lb;
+  let lbApp, lbCnt, lbDl, lbPrev, lbNext, lbFrame;
+
+  function ensureFonts() {
+    if (document.getElementById(FONT_LINK_ID)) return;
+    const link = document.createElement('link');
+    link.id = FONT_LINK_ID;
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap';
+    document.head.appendChild(link);
+  }
+
+  function buildUi() {
+    if (host) return;
+    ensureFonts();
+    host = document.createElement('div');
+    host.id = 'mobbin-unlocker-host';
+    root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style>${CSS}</style>
+      <button class="fab is-hidden" type="button" aria-label="Open Mobbin Unlocker">
+        ${LOCK_SVG}
+        <span>Unlock all screens</span>
+        <span class="count mono" hidden></span>
+      </button>
+
+      <section class="launcher is-hidden" role="dialog" aria-label="Mobbin Unlocker">
+        <div class="l-hdr">
+          <div>
+            <div class="l-title">Mobbin Unlocker</div>
+            <div class="l-sub">Loading screens…</div>
+          </div>
+          <button type="button" class="icon-btn l-close" aria-label="Close">×</button>
+        </div>
+        <div class="l-actions">
+          <button type="button" class="btn btn-primary l-unlock">Unlock all screens</button>
+          <a class="btn btn-secondary l-full" href="#" role="button">Full-res ↗</a>
+        </div>
+      </section>
+
+      <div class="overlay" role="dialog" aria-modal="true" aria-label="All screens">
+        <div class="ov-hdr">
+          <div class="ov-title-wrap">
+            <span class="ov-title"></span>
+            <span class="ov-sub mono"></span>
+          </div>
+          <div class="ov-acts">
+            <button type="button" class="ghost ov-reload">Reload</button>
+            <button type="button" class="icon-btn ov-close" aria-label="Close">×</button>
+          </div>
+        </div>
+        <div class="ov-body">
+          <div class="ov-status"></div>
+          <div class="grid"></div>
+        </div>
+      </div>
+
+      <div class="lb" role="dialog" aria-modal="true" aria-label="Screen preview">
+        <div class="lb-top">
+          <div class="lb-meta"><b class="lb-app"></b><span class="lb-cnt mono"></span></div>
+          <div class="lb-acts">
+            <a class="ghost lb-dl" target="_blank" rel="noreferrer">Open full-res ↗</a>
+            <button type="button" class="icon-btn lb-close" aria-label="Close">×</button>
+          </div>
+        </div>
+        <div class="lb-stage">
+          <button type="button" class="nav lb-prev" aria-label="Previous screen">‹</button>
+          <div class="lb-frame"></div>
+          <button type="button" class="nav lb-next" aria-label="Next screen">›</button>
+        </div>
+        <div class="lb-foot">
+          <span><kbd>←</kbd> <kbd>→</kbd> navigate</span>
+          <span><kbd>Esc</kbd> close</span>
+          <span>backdrop click exits</span>
+        </div>
+      </div>
+    `;
+
+    fab = root.querySelector('.fab');
+    fabCount = root.querySelector('.fab .count');
+    launcher = root.querySelector('.launcher');
+    lSub = root.querySelector('.l-sub');
+    unlockBtn = root.querySelector('.l-unlock');
+    fullBtn = root.querySelector('.l-full');
+    overlay = root.querySelector('.overlay');
+    ovTitle = root.querySelector('.ov-title');
+    ovSub = root.querySelector('.ov-sub');
+    ovBody = root.querySelector('.ov-body');
+    ovStatus = root.querySelector('.ov-status');
+    gridEl = root.querySelector('.grid');
+    lb = root.querySelector('.lb');
+    lbApp = root.querySelector('.lb-app');
+    lbCnt = root.querySelector('.lb-cnt');
+    lbDl = root.querySelector('.lb-dl');
+    lbPrev = root.querySelector('.lb-prev');
+    lbNext = root.querySelector('.lb-next');
+    lbFrame = root.querySelector('.lb-frame');
+
+    fab.addEventListener('click', () => {
+      state.launcherHidden = false;
+      updateChrome();
+    });
+    root.querySelector('.l-close').addEventListener('click', () => {
+      state.launcherHidden = true;
+      updateChrome();
+    });
+    unlockBtn.addEventListener('click', openOverlay);
+    fullBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      openFullResShortcut();
+    });
+    root.querySelector('.ov-close').addEventListener('click', closeOverlay);
+    root.querySelector('.ov-reload').addEventListener('click', () => ensureAppData(true).then(renderOverlay));
+    lb.querySelector('.lb-close').addEventListener('click', closeLightbox);
+    lbPrev.addEventListener('click', () => stepLightbox(-1));
+    lbNext.addEventListener('click', () => stepLightbox(1));
+    lb.querySelector('.lb-stage').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeLightbox();
+    });
+
+    document.documentElement.appendChild(host);
+  }
+
+  function parseRoute() {
+    const m = location.pathname.match(/^\/apps\/([^/]+)\/([0-9a-f-]{36})\/screens\/?$/i);
+    if (!m) return null;
+    const slug = decodeURIComponent(m[1]);
+    const versionId = m[2];
+    const idMatch = slug.match(UUID_RE);
+    if (!idMatch) return null;
+    const appId = idMatch[0];
+    let name = slug.slice(0, slug.length - appId.length).replace(/-+$/, '');
+    name = name.replace(/-(ios|web|android)$/i, '');
+    const pretty = name
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+    return { key: `${appId}:${versionId}`, appId, versionId, pretty };
+  }
+
+  async function api(path, body) {
+    for (let attempt = 0; ; attempt++) {
+      let res;
+      let json = null;
+      try {
+        res = await fetch(location.origin + path, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        try {
+          json = await res.json();
+        } catch (_) {}
+      } catch (err) {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+          continue;
+        }
+        throw err;
+      }
+      const msg = (json && json.error && json.error.message) || `HTTP ${res.status}`;
+      if (res.ok && !(json && json.error)) return json ? json.value : null;
+      if ((res.status === 429 || res.status >= 500) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(msg);
+    }
+  }
+
+  function parseInlineRsc(route) {
+    const scripts = document.querySelectorAll('script');
+    const parts = [];
+    for (const s of scripts) {
+      const t = s.textContent || '';
+      if (!t.startsWith('self.__next_f.push(')) continue;
+      const m = t.match(/^self\.__next_f\.push\(\[1,([\s\S]*)\]\)$/);
+      if (!m) continue;
+      try {
+        parts.push(JSON.parse(m[1]));
+      } catch (_) {}
+    }
+    if (!parts.length) return null;
+    const rsc = parts.join('');
+    const marker = '"screens":[';
+    let idx = 0;
+    while ((idx = rsc.indexOf(marker, idx)) !== -1) {
+      const start = idx + marker.length - 1;
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      let i = start;
+      for (; i < rsc.length; i++) {
+        const c = rsc[i];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (c === '\\') esc = true;
+          else if (c === '"') inStr = false;
+        } else if (c === '"') {
+          inStr = true;
+        } else if (c === '[') {
+          depth += 1;
+        } else if (c === ']') {
+          depth -= 1;
+          if (depth === 0) {
+            i += 1;
+            break;
+          }
+        }
+      }
+      if (depth === 0) {
+        try {
+          const arr = JSON.parse(rsc.slice(start, i));
+          if (
+            Array.isArray(arr) &&
+            arr.length &&
+            arr[0] &&
+            typeof arr[0] === 'object' &&
+            'restricted' in arr[0] &&
+            arr[0].id &&
+            (arr[0].appId === route.appId || arr[0].appVersionId === route.versionId)
+          ) {
+            return arr;
+          }
+        } catch (_) {}
+      }
+      idx += marker.length;
+    }
+    return null;
+  }
+
+  function applyRscScreens(route, arr) {
+    const first = arr[0];
+    state.appName = first.appName || route.pretty || 'App';
+    state.platform = first.platform || '';
+    state.screens = arr.map((s) => s.id);
+    state.screenMeta.clear();
+    for (const s of arr) {
+      const sources = s.screenCdnImgSources || {};
+      if (!s.restricted) {
+        const thumb = pickUrl(sources, 'thumb');
+        const mid = pickUrl(sources, 'mid');
+        const full = pickUrl(sources, 'full');
+        if (thumb && full) {
+          state.cache.set(s.id, { id: s.id, thumb, mid: mid || thumb, full });
+        }
+      } else {
+        const place = (sources.srcSet || []).find((x) => x.descriptor === '15w');
+        const placeholder = (place && place.url) || sources.src || null;
+        state.screenMeta.set(s.id, { restricted: true, placeholder });
+      }
+    }
+    state.appLoadedKey = route.key;
+    state.loadedCount = 0;
+  }
+
+  async function loadApp(route) {
+    const value = await api('/api/app/fetch-app-versions-screens', { appId: route.appId });
+    const versions = (value && value.appVersions) || [];
+    const version = versions.find((v) => v.id === route.versionId) || versions[0];
+    if (!version) throw new Error('App version not found');
+    return {
+      appName: (value && value.appName) || route.pretty || 'App',
+      platform: (value && value.platform) || '',
+      screens: (version.appScreens || []).map((s) => s.id)
+    };
+  }
+
+  function pickUrl(sources, mode) {
+    if (!sources) return null;
+    const srcs = sources.srcSet || [];
+    if (!srcs.length) return sources.src || null;
+    const order =
+      mode === 'thumb'
+        ? ['360w', '720w', '1920w']
+        : mode === 'mid'
+          ? ['720w', '360w', '1920w']
+          : ['1920w', '720w', '360w'];
+    for (const desc of order) {
+      const hit = srcs.find((x) => x.descriptor === desc);
+      if (hit && hit.url) return hit.url;
+    }
+    return srcs[srcs.length - 1].url || sources.src || null;
+  }
+
+  function readDiskCache(screenId) {
+    try {
+      const raw = localStorage.getItem(CACHE_PREFIX + screenId);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o || !o.thumb || !o.full || Date.now() - (o.ts || 0) > CACHE_TTL) return null;
+      return { id: screenId, thumb: o.thumb, mid: o.mid || o.thumb, full: o.full };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeDiskCache(screenId, info) {
+    try {
+      localStorage.setItem(
+        CACHE_PREFIX + screenId,
+        JSON.stringify({ thumb: info.thumb, mid: info.mid, full: info.full, ts: Date.now() })
+      );
+    } catch (_) {}
+  }
+
+  async function getScreenInfo(screenId) {
+    if (state.cache.has(screenId)) return state.cache.get(screenId);
+    const disk = readDiskCache(screenId);
+    if (disk) {
+      state.cache.set(screenId, disk);
+      return disk;
+    }
+    if (state.inflight.has(screenId)) return state.inflight.get(screenId);
+    const promise = api('/api/screen/fetch-screen-info', { screenId })
+      .then((value) => {
+        const sources = value && value.screenCdnImgSources;
+        const info = {
+          id: screenId,
+          thumb: pickUrl(sources, 'thumb'),
+          mid: pickUrl(sources, 'mid'),
+          full: pickUrl(sources, 'full')
+        };
+        state.cache.set(screenId, info);
+        writeDiskCache(screenId, info);
+        state.inflight.delete(screenId);
+        return info;
+      })
+      .catch((err) => {
+        state.inflight.delete(screenId);
+        throw err;
+      });
+    state.inflight.set(screenId, promise);
+    return promise;
+  }
+
+  function runLimited(task, priority = 1) {
+    return new Promise((resolve, reject) => {
+      const run = async () => {
+        state.concurrency += 1;
+        try {
+          resolve(await task());
+        } catch (e) {
+          reject(e);
+        } finally {
+          state.concurrency -= 1;
+          if (state.queue.length) {
+            const next = state.queue.shift();
+            next.run();
+          }
+        }
+      };
+      const item = { run, priority };
+      if (state.concurrency < MAX_CONCURRENCY) run();
+      else {
+        state.queue.push(item);
+        state.queue.sort((a, b) => b.priority - a.priority);
+      }
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function updateChrome() {
+    if (!root) return;
+    const route = state.route;
+    if (!route) {
+      fab.classList.add('is-hidden');
+      launcher.classList.add('is-hidden');
+      return;
+    }
+    if (state.launcherHidden) {
+      launcher.classList.add('is-hidden');
+      fab.classList.remove('is-hidden');
+    } else {
+      fab.classList.add('is-hidden');
+      launcher.classList.remove('is-hidden');
+    }
+
+    if (state.screens.length) {
+      fabCount.textContent = String(state.screens.length);
+      fabCount.hidden = false;
+    } else {
+      fabCount.hidden = true;
+    }
+
+    lSub.classList.toggle('error', !!state.appError);
+    if (state.appLoading) {
+      lSub.textContent = 'Loading screens…';
+    } else if (state.appError) {
+      lSub.textContent = 'Couldn’t load — click Unlock to retry';
+    } else {
+      const bits = [`${state.screens.length} screens`];
+      if (state.platform) bits.push(state.platform.toUpperCase());
+      lSub.textContent = bits.join(' · ');
+    }
+    unlockBtn.disabled = state.appLoading;
+    unlockBtn.textContent = state.appLoading ? 'Loading…' : 'Unlock all screens';
+  }
+
+  async function ensureAppData(force) {
+    if (!state.route) return;
+    if (state.appLoading) return;
+    if (!force && state.appLoadedKey === state.route.key) return;
+    const route = state.route;
+    state.appLoading = true;
+    state.appError = null;
+    updateChrome();
+    try {
+      let rscArr = null;
+      try {
+        rscArr = parseInlineRsc(route);
+      } catch (_) {}
+      if (rscArr) {
+        applyRscScreens(route, rscArr);
+      } else {
+        const data = await loadApp(route);
+        state.appName = data.appName;
+        state.platform = data.platform;
+        state.screens = data.screens;
+        state.screenMeta.clear();
+        state.appLoadedKey = route.key;
+        state.loadedCount = 0;
+      }
+    } catch (err) {
+      state.appError = err;
+      state.screens = [];
+      state.appLoadedKey = null;
+    } finally {
+      state.appLoading = false;
+      updateChrome();
+      if (state.overlayOpen) renderOverlay();
+    }
+  }
+
+  function setStatus(html) {
+    if (!html) {
+      ovStatus.innerHTML = '';
+      ovStatus.style.display = 'none';
+      return;
+    }
+    ovStatus.style.display = 'block';
+    ovStatus.innerHTML = html;
+  }
+
+  function renderOverlay() {
+    if (!state.overlayOpen) return;
+    const name = state.appName || (state.route && state.route.pretty) || 'App';
+    ovTitle.textContent = name;
+    const bits = [];
+    if (state.screens.length) bits.push(`${state.screens.length} screens`);
+    if (state.platform) bits.push(state.platform.toUpperCase());
+    bits.push('lazy 360w');
+    ovSub.textContent = bits.join(' · ');
+
+    if (state.appLoading) {
+      gridEl.innerHTML = '';
+      setStatus('<div class="center"><div class="spin"></div><div>Loading screens…</div></div>');
+      return;
+    }
+    if (state.appError) {
+      gridEl.innerHTML = '';
+      const msg = String((state.appError && state.appError.message) || state.appError);
+      setStatus(`<div class="err-box">
+        <div class="err-txt">Session expired or rate limited</div>
+        <div class="err-sub">${escapeHtml(msg)}</div>
+        <button type="button" class="btn-w ov-retry">Retry</button>
+      </div>`);
+      const retry = root.querySelector('.ov-retry');
+      if (retry) retry.addEventListener('click', () => ensureAppData(true).then(renderOverlay));
+      return;
+    }
+    if (!state.screens.length) {
+      gridEl.innerHTML = '';
+      setStatus('<div class="center"><div class="zero">0</div><div>No screens found</div></div>');
+      return;
+    }
+    setStatus('');
+    renderGrid();
+    startPrefetch();
+  }
+
+  async function openOverlay() {
+    if (!state.route) return;
+    state.overlayOpen = true;
+    state.lastFocus = document.activeElement;
+    overlay.classList.add('open');
+    renderOverlay();
+    syncKeys();
+    if (!state.screens.length && !state.appError) {
+      await ensureAppData(true);
+      renderOverlay();
+    }
+  }
+
+  function closeOverlay() {
+    state.overlayOpen = false;
+    state.prefetchEpoch += 1;
+    state.queue = state.queue.filter((item) => item.priority > 0);
+    overlay.classList.remove('open');
+    if (state.observer) state.observer.disconnect();
+    syncKeys();
+    if (state.lastFocus && state.lastFocus.isConnected && state.lastFocus.focus) state.lastFocus.focus();
+  }
+
+  function renderGrid() {
+    if (state.observer) state.observer.disconnect();
+    gridEl.innerHTML = '';
+    const cards = [];
+    state.screens.forEach((sid, idx) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'card';
+      card.dataset.index = String(idx);
+      card.title = `Screen #${idx + 1}`;
+      card.setAttribute('aria-label', `Screen ${idx + 1}`);
+      card.innerHTML = `<div class="ph"></div><span class="num mono">#${idx + 1}</span>`;
+      card.addEventListener('click', () => {
+        if (card.dataset.ready === '1') openLightbox(idx);
+        else if (card.dataset.ready === 'err') loadCard(card, idx);
+      });
+      gridEl.appendChild(card);
+      cards.push(card);
+    });
+
+    state.observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const card = entry.target;
+          state.observer.unobserve(card);
+          loadCard(card, Number(card.dataset.index));
+        }
+      },
+      { root: ovBody, rootMargin: '180px 0px' }
+    );
+    cards.forEach((c) => state.observer.observe(c));
+    ovBody.scrollTop = 0;
+  }
+
+  function startPrefetch() {
+    if (!state.overlayOpen || !state.screens.length) return;
+    const epoch = ++state.prefetchEpoch;
+    const key = state.route && state.route.key;
+    let cursor = 0;
+    const step = () => {
+      if (epoch !== state.prefetchEpoch || key !== (state.route && state.route.key)) return;
+      let sid = null;
+      while (cursor < state.screens.length) {
+        const id = state.screens[cursor++];
+        if (!state.cache.has(id) && !state.inflight.has(id)) {
+          sid = id;
+          break;
+        }
+      }
+      if (!sid) return;
+      runLimited(() => getScreenInfo(sid), 0)
+        .then(() => setTimeout(step, 40))
+        .catch(() => setTimeout(step, 1200));
+    };
+    setTimeout(step, 500);
+  }
+
+  async function loadCard(card, idx) {
+    const sid = state.screens[idx];
+    if (!sid || card.dataset.loading === '1') return;
+    card.dataset.loading = '1';
+    card.classList.remove('err');
+    const existing = card.querySelector('.err');
+    if (existing) existing.remove();
+    const flag = card.querySelector('.retry-flag');
+    if (flag) flag.remove();
+    const ph = card.querySelector('.ph');
+    const meta = state.screenMeta.get(sid);
+    const hasCached = state.cache.has(sid) || !!readDiskCache(sid);
+    if (meta && meta.placeholder && !hasCached && !card.querySelector('.blur-ph')) {
+      if (ph) ph.classList.add('hide');
+      const blur = new Image();
+      blur.className = 'blur-ph';
+      blur.alt = '';
+      blur.decoding = 'async';
+      blur.src = meta.placeholder;
+      card.insertBefore(blur, card.firstChild);
+    } else if (ph) {
+      ph.classList.remove('hide');
+    }
+
+    try {
+      const info = await runLimited(() => getScreenInfo(sid));
+      if (!info.thumb) throw new Error('No image URL');
+      await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.alt = `Screen ${idx + 1}`;
+        img.className = 'shot';
+        img.onload = () => {
+          if (ph) ph.classList.add('hide');
+          img.classList.add('loaded');
+          card.appendChild(img);
+          card.dataset.ready = '1';
+          card.dataset.loading = '0';
+          state.loadedCount += 1;
+          const blur = card.querySelector('.blur-ph');
+          if (blur) setTimeout(() => blur.remove(), 260);
+          resolve();
+        };
+        img.onerror = () => reject(new Error('Image failed to load'));
+        img.src = info.thumb;
+      });
+    } catch (err) {
+      card.dataset.loading = '0';
+      card.dataset.ready = 'err';
+      card.classList.add('err');
+      if (ph) ph.classList.add('hide');
+      const div = document.createElement('div');
+      div.className = 'err';
+      div.innerHTML = '<span class="err-txt">Failed to load</span><span class="err-sub">click to retry</span>';
+      card.appendChild(div);
+      const rf = document.createElement('span');
+      rf.className = 'retry-flag';
+      rf.textContent = '!';
+      card.appendChild(rf);
+    }
+  }
+
+  async function openFullResShortcut() {
+    if (state.appLoading) return;
+    if (!state.screens.length) {
+      await ensureAppData(true);
+      if (!state.screens.length) return;
+    }
+    openLightbox(0);
+  }
+
+  function openLightbox(idx) {
+    if (idx < 0 || idx >= state.screens.length) return;
+    state.lightboxIndex = idx;
+    lb.classList.add('open');
+    renderLightbox();
+    syncKeys();
+  }
+
+  function closeLightbox() {
+    if (state.lightboxIndex == null) return;
+    state.lightboxIndex = null;
+    lb.classList.remove('open');
+    lbFrame.innerHTML = '';
+    lbDl.removeAttribute('href');
+    syncKeys();
+  }
+
+  function stepLightbox(delta) {
+    if (state.lightboxIndex == null) return;
+    const next = state.lightboxIndex + delta;
+    if (next < 0 || next >= state.screens.length) return;
+    state.lightboxIndex = next;
+    renderLightbox();
+  }
+
+  function pad3(n) {
+    return String(n).padStart(3, '0');
+  }
+
+  function showLbImage(url, preview) {
+    lbFrame.innerHTML = '';
+    const img = new Image();
+    img.alt = 'Screen preview';
+    if (preview) img.className = 'preview';
+    img.src = url;
+    lbFrame.appendChild(img);
+  }
+
+  async function renderLightbox() {
+    const idx = state.lightboxIndex;
+    if (idx == null) return;
+    const total = state.screens.length;
+    const sid = state.screens[idx];
+    lbApp.textContent = state.appName || (state.route && state.route.pretty) || 'App';
+    lbCnt.textContent = `#${pad3(idx + 1)} / ${pad3(total)} · 1920w`;
+    lbDl.removeAttribute('href');
+    lbPrev.disabled = idx === 0;
+    lbNext.disabled = idx === total - 1;
+
+    const cached = state.cache.get(sid);
+    const meta = state.screenMeta.get(sid);
+    const previewUrl = (cached && (cached.thumb || cached.mid)) || (meta && meta.placeholder) || null;
+    if (previewUrl) {
+      showLbImage(previewUrl, true);
+    } else {
+      lbFrame.innerHTML = '<div class="lb-loading">Loading full-res…</div>';
+    }
+
+    try {
+      const info = await runLimited(() => getScreenInfo(sid));
+      if (state.lightboxIndex !== idx) return;
+      const url = info.full || info.mid || info.thumb;
+      if (!url) throw new Error('No image URL');
+      lbDl.href = url;
+      if (previewUrl && previewUrl === url) {
+        showLbImage(url, false);
+        return;
+      }
+      const full = new Image();
+      full.alt = `Screen ${idx + 1}`;
+      full.onload = () => {
+        if (state.lightboxIndex !== idx) return;
+        lbFrame.innerHTML = '';
+        lbFrame.appendChild(full);
+      };
+      full.onerror = () => {
+        if (state.lightboxIndex !== idx) return;
+        if (!previewUrl) lbFrame.innerHTML = '<div class="lb-loading">Failed to load image</div>';
+      };
+      full.src = url;
+    } catch (err) {
+      if (state.lightboxIndex !== idx) return;
+      if (!previewUrl) {
+        lbFrame.innerHTML = `<div class="lb-loading">Failed to load: ${escapeHtml((err && err.message) || 'error')}</div>`;
+      }
+    }
+  }
+
+  function syncKeys() {
+    const need = state.lightboxIndex != null || state.overlayOpen;
+    if (need && !state.keyHandler) {
+      state.keyHandler = (e) => {
+        if (state.lightboxIndex != null) {
+          if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
+          else if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
+          else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
+          return;
+        }
+        if (state.overlayOpen && e.key === 'Escape') {
+          e.preventDefault();
+          closeOverlay();
+        }
+      };
+      window.addEventListener('keydown', state.keyHandler, true);
+    } else if (!need && state.keyHandler) {
+      window.removeEventListener('keydown', state.keyHandler, true);
+      state.keyHandler = null;
+    }
+  }
+
+  const PAGE_STYLE_ID = 'mobbin-unlocker-page-style';
+  let decorateTimer = null;
+  let pageObserver = null;
+
+  function ensurePageStyle() {
+    if (document.getElementById(PAGE_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = PAGE_STYLE_ID;
+    style.textContent = `
+      [data-mobbin-unlocker-badge] {
+        background: #f4f4f5 !important;
+        color: #0a0a0a !important;
+        border-color: #f4f4f5 !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.03em !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function decoratePage() {
+    if (!state.route) return;
+    ensurePageStyle();
+    const host = document.getElementById('mobbin-unlocker-host');
+    const scope = document.querySelector('main') || document.body;
+    if (!scope) return;
+
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    let textNode;
+    while ((textNode = walker.nextNode())) {
+      if (host && host.contains(textNode)) continue;
+      const value = textNode.nodeValue;
+      if (!value) continue;
+      if (value.includes('Upgrade for full access to')) {
+        textNode.nodeValue = value.replace(
+          'Upgrade for full access to',
+          'All screens unlocked by Mobbin Unlocker —'
+        );
+      }
+      if (textNode.nodeValue.includes('other apps and sites')) {
+        textNode.nodeValue = textNode.nodeValue.replace(/ and [\d,]+ other apps and sites/, '');
+      }
+    }
+
+    const nodes = scope.querySelectorAll('span, button, a, p, div');
+    for (const el of nodes) {
+      if (host && host.contains(el)) continue;
+      if (el.children.length) continue;
+      const text = (el.textContent || '').trim();
+      if (text === 'PRO') {
+        el.textContent = 'UNLOCKED';
+        el.title = 'Unlocked by Mobbin Unlocker';
+        el.dataset.mobbinUnlockerBadge = '1';
+        el.style.setProperty('background', '#f4f4f5', 'important');
+        el.style.setProperty('color', '#0a0a0a', 'important');
+        el.style.setProperty('letter-spacing', '0.03em', 'important');
+        el.style.setProperty('font-weight', '700', 'important');
+      } else if (text === 'Get Pro') {
+        el.textContent = 'Unlocked ✓';
+        el.title = 'Unlocked by Mobbin Unlocker';
+      }
+    }
+  }
+
+  function scheduleDecorate() {
+    if (decorateTimer) return;
+    const run = () => {
+      decorateTimer = null;
+      decoratePage();
+    };
+    if (typeof requestIdleCallback === 'function') {
+      decorateTimer = requestIdleCallback(run, { timeout: 500 });
+    } else {
+      decorateTimer = setTimeout(run, 120);
+    }
+  }
+
+  function startPageObserver() {
+    if (pageObserver || !document.body) return;
+    pageObserver = new MutationObserver(() => scheduleDecorate());
+    pageObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  function syncRoute() {
+    if (location.href === state.href) return;
+    state.href = location.href;
+    const route = parseRoute();
+    const changed = (route && route.key) !== (state.route && state.route.key);
+    state.route = route;
+    if (!route) {
+      state.appName = '';
+      state.platform = '';
+      state.screens = [];
+      state.screenMeta.clear();
+      state.inflight.clear();
+      state.prefetchEpoch += 1;
+      state.appLoadedKey = null;
+      state.appError = null;
+      updateChrome();
+      if (state.overlayOpen) closeOverlay();
+      closeLightbox();
+      return;
+    }
+    updateChrome();
+    scheduleDecorate();
+    if (changed) {
+      state.appName = route.pretty;
+      state.platform = '';
+      state.screens = [];
+      state.screenMeta.clear();
+      state.cache.clear();
+      state.inflight.clear();
+      state.prefetchEpoch += 1;
+      state.appLoadedKey = null;
+      state.appError = null;
+      state.loadedCount = 0;
+      state.launcherHidden = false;
+      closeLightbox();
+      if (state.overlayOpen) renderOverlay();
+      updateChrome();
+      ensureAppData();
+    }
+  }
+
+  function boot() {
+    buildUi();
+    startPageObserver();
+    state.href = '';
+    syncRoute();
+    setInterval(syncRoute, 700);
+  }
+
+  if (document.documentElement) boot();
+  else document.addEventListener('DOMContentLoaded', boot, { once: true });
+})();
