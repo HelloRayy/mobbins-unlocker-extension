@@ -265,6 +265,18 @@
     .card .ph {
       position: absolute; inset: 0;
       background: #161618;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--ink-muted); font: 500 11px/1 var(--sans);
+    }
+    .card.is-loading .ph {
+      animation: pulseSoft 1.2s ease-in-out infinite;
+    }
+    .card.is-loading .ph::after {
+      content: 'Loading…';
+    }
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
     }
     .card .ph.hide { display: none; }
     .card .num {
@@ -472,7 +484,7 @@
   const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   const DL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 
-  let host, root, fab, fabCount, launcher, lIcon, lTitle, lPill, lSub, lStatNum, lStatMeta, unlockBtn, dismissBtn, overlay, ovTitle, ovSub, ovHero, ovHeroTitle, ovHeroSub, ovBody, ovStatus, gridEl, lb;
+  let host, root, fab, fabCount, launcher, lIcon, lTitle, lPill, lSub, lStatNum, lStatMeta, unlockBtn, dismissBtn, overlay, ovTitle, ovSub, ovHero, ovHeroTitle, ovHeroSub, ovHeroPill, ovBody, ovStatus, gridEl, lb;
   let lbApp, lbCnt, lbCopy, lbSave, lbDl, lbPrev, lbNext, lbPeekPrev, lbPeekNext, lbFrame;
   let inlineHost, inlineRoot, inTitle, inSub, inStatus, inGrid;
 
@@ -595,6 +607,7 @@
     ovHero = root.querySelector('.ov-hero');
     ovHeroTitle = root.querySelector('.ov-hero-title');
     ovHeroSub = root.querySelector('.ov-hero-sub');
+    ovHeroPill = root.querySelector('.ov-hero-pill');
     ovBody = root.querySelector('.ov-body');
     ovStatus = root.querySelector('.ov-status');
     gridEl = root.querySelector('.grid');
@@ -1390,11 +1403,29 @@
     setTimeout(step, 500);
   }
 
+  function updateLoadProgress() {
+    if (!state.overlayOpen || !state.screens.length) return;
+    const total = state.screens.length;
+    const loaded = Math.min(state.loadedCount, total);
+    const active = state.concurrency > 0 || state.queue.length > 0;
+    const bits = [`${total} screens`];
+    if (state.platform) bits.push(state.platform.toUpperCase());
+    if (active && loaded < total) {
+      bits.push(`loading ${loaded}/${total}`);
+      if (ovHeroPill) ovHeroPill.textContent = `Loading ${loaded} / ${total} screens…`;
+    } else {
+      if (ovHeroPill) ovHeroPill.textContent = 'Unlocked ✓';
+    }
+    ovSub.textContent = bits.join(' · ');
+  }
+
   async function loadCard(card, idx) {
     const sid = state.screens[idx];
     if (!sid || card.dataset.loading === '1') return;
     card.dataset.loading = '1';
+    card.classList.add('is-loading');
     card.classList.remove('err');
+    updateLoadProgress();
     const existing = card.querySelector('.err');
     if (existing) existing.remove();
     const flag = card.querySelector('.retry-flag');
@@ -1428,7 +1459,9 @@
           card.appendChild(img);
           card.dataset.ready = '1';
           card.dataset.loading = '0';
+          card.classList.remove('is-loading');
           state.loadedCount += 1;
+          updateLoadProgress();
           const blur = card.querySelector('.blur-ph');
           if (blur) setTimeout(() => blur.remove(), 260);
           resolve();
@@ -1438,7 +1471,9 @@
       });
     } catch (err) {
       card.dataset.loading = '0';
+      card.classList.remove('is-loading');
       card.dataset.ready = 'err';
+      updateLoadProgress();
       card.classList.add('err');
       if (ph) ph.classList.add('hide');
       const div = document.createElement('div');
