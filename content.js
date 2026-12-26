@@ -338,6 +338,12 @@
     }
     .err-box .err-txt { font-weight: 600; }
     .err-box .err-sub { color: var(--ink-soft); font-size: 11px; }
+    .btn.is-busy, .ghost.is-busy, .card-act.is-busy { opacity: .75; pointer-events: none; cursor: progress; }
+    .mini-spin {
+      width: 11px; height: 11px; flex: none; border-radius: 9999px;
+      border: 1.8px solid currentColor; border-top-color: transparent;
+      display: inline-block; animation: spin .7s linear infinite;
+    }
     .btn-w {
       margin-top: 4px; background: #fff; color: var(--ground); border: 0;
       border-radius: 9999px; padding: 8px 15px;
@@ -427,6 +433,12 @@
     }
     .nav:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
     .nav:disabled { opacity: .25; cursor: not-allowed; }
+    .ov-reload, .in-reload, .lb-copy, .lb-save { gap: 6px; }
+    .card-act.is-busy svg { display: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .mini-spin { animation: none; }
+      .card.is-loading .ph { animation: none; }
+    }
     .lb-foot {
       flex: none; padding: 7px 14px; border-top: 1px solid var(--line);
       display: flex; justify-content: center; flex-wrap: wrap; gap: 12px;
@@ -645,7 +657,9 @@
       openOverlay();
     });
     root.querySelector('.ov-close').addEventListener('click', closeOverlay);
-    root.querySelector('.ov-reload').addEventListener('click', () => ensureAppData(true).then(() => {
+    const ovReloadBtn = root.querySelector('.ov-reload');
+    ovReloadBtn.addEventListener('click', () => withBusyButton(ovReloadBtn, 'Reloading…', async () => {
+      await ensureAppData(true);
       renderInline();
       renderOverlay();
     }));
@@ -653,13 +667,13 @@
       btn.addEventListener('click', () => setGridDensity(btn.dataset.density));
     });
     lbCopy.addEventListener('click', () => {
-      if (state.currentLbUrl) copyImageToClipboard(state.currentLbUrl, lbCopy);
+      if (!state.currentLbUrl) return;
+      withBusyButton(lbCopy, 'Copying…', () => copyImageToClipboard(state.currentLbUrl, lbCopy));
     });
     lbSave.addEventListener('click', () => {
-      if (state.currentLbUrl) {
-        const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        downloadImageUrl(state.currentLbUrl, `${slug}-${pad3((state.lightboxIndex || 0) + 1)}.png`);
-      }
+      if (!state.currentLbUrl) return;
+      const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      withBusyButton(lbSave, 'Downloading…', () => downloadImageUrl(state.currentLbUrl, `${slug}-${pad3((state.lightboxIndex || 0) + 1)}.png`, lbSave));
     });
     lb.querySelector('.lb-close').addEventListener('click', closeLightbox);
     lbPrev.addEventListener('click', () => stepLightbox(-1));
@@ -713,7 +727,9 @@
       inSub = inlineRoot.querySelector('.ov-sub');
       inStatus = inlineRoot.querySelector('.ov-status');
       inGrid = inlineRoot.querySelector('.grid');
-      inlineRoot.querySelector('.in-reload').addEventListener('click', () => ensureAppData(true).then(() => {
+      const inReloadBtn = inlineRoot.querySelector('.in-reload');
+      inReloadBtn.addEventListener('click', () => withBusyButton(inReloadBtn, 'Reloading…', async () => {
+        await ensureAppData(true);
         renderInline();
         if (state.overlayOpen) renderOverlay();
       }));
@@ -994,6 +1010,28 @@
     });
   }
 
+  async function withBusyButton(btn, busyText, task) {
+    if (!btn || btn.dataset.busy === '1') return;
+    btn.dataset.busy = '1';
+    const origHtml = btn.innerHTML;
+    const hadDisabled = btn.disabled;
+    btn.disabled = true;
+    btn.classList.add('is-busy');
+    if (btn.classList.contains('card-act')) {
+      btn.innerHTML = '<span class="mini-spin" aria-hidden="true"></span>';
+    } else {
+      btn.innerHTML = `<span class="mini-spin" aria-hidden="true"></span><span>${escapeHtml(busyText)}</span>`;
+    }
+    try {
+      return await task();
+    } finally {
+      btn.dataset.busy = '0';
+      btn.classList.remove('is-busy');
+      btn.disabled = hadDisabled;
+      if (!btn.dataset.feedbackActive) btn.innerHTML = origHtml;
+    }
+  }
+
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -1097,7 +1135,13 @@
       lSub.textContent = 'Ready in full resolution';
     }
     unlockBtn.disabled = state.appLoading;
-    unlockBtn.textContent = state.appLoading ? 'Loading…' : 'Unlock all screens';
+    if (state.appLoading) {
+      unlockBtn.classList.add('is-busy');
+      unlockBtn.innerHTML = '<span class="mini-spin" aria-hidden="true"></span><span>Loading…</span>';
+    } else {
+      unlockBtn.classList.remove('is-busy');
+      unlockBtn.textContent = 'Unlock all screens';
+    }
   }
 
   async function ensureAppData(force) {
@@ -1262,20 +1306,22 @@
 
       if (actBtn) {
         e.stopPropagation();
-        const info = await getScreenInfo(sid).catch(() => null);
-        const url = info && (info.full || info.mid || info.thumb);
-        if (!url) return;
-        if (actBtn.classList.contains('act-copy')) {
-          copyImageToClipboard(url, actBtn);
-        } else if (actBtn.classList.contains('act-dl')) {
-          const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-          downloadImageUrl(url, `${slug}-${pad3(idx + 1)}.png`);
-        }
+        withBusyButton(actBtn, '', async () => {
+          const info = await getScreenInfo(sid).catch(() => null);
+          const url = info && (info.full || info.mid || info.thumb);
+          if (!url) return;
+          if (actBtn.classList.contains('act-copy')) {
+            await copyImageToClipboard(url, actBtn);
+          } else if (actBtn.classList.contains('act-dl')) {
+            const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            await downloadImageUrl(url, `${slug}-${pad3(idx + 1)}.png`, actBtn);
+          }
+        });
         return;
       }
 
-      if (card.dataset.ready === '1') openLightbox(idx);
-      else if (card.dataset.ready === 'err') loadCard(card, idx);
+      if (card.dataset.ready === 'err') loadCard(card, idx);
+      else openLightbox(idx);
     });
 
     targetGrid.addEventListener('keydown', (e) => {
@@ -1284,8 +1330,8 @@
       if (!card || e.target !== card) return;
       e.preventDefault();
       const idx = Number(card.dataset.index);
-      if (card.dataset.ready === '1') openLightbox(idx);
-      else if (card.dataset.ready === 'err') loadCard(card, idx);
+      if (card.dataset.ready === 'err') loadCard(card, idx);
+      else openLightbox(idx);
     });
   }
 
