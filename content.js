@@ -433,7 +433,7 @@
     }
     .nav:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-hover); }
     .nav:disabled { opacity: .25; cursor: not-allowed; }
-    .ov-reload, .in-reload, .lb-copy, .lb-save { gap: 6px; }
+    .ov-reload, .in-reload, .ov-zip, .in-zip, .lb-copy, .lb-save { gap: 6px; }
     .card-act.is-busy svg { display: none; }
     @media (prefers-reduced-motion: reduce) {
       .mini-spin { animation: none; }
@@ -561,6 +561,7 @@
               <button type="button" class="density-btn active" data-density="m">M</button>
               <button type="button" class="density-btn" data-density="l">L</button>
             </div>
+            <button type="button" class="ghost ov-zip">Export .zip</button>
             <button type="button" class="ghost ov-reload">Reload</button>
             <button type="button" class="icon-btn ov-close" aria-label="Close">×</button>
           </div>
@@ -657,6 +658,8 @@
       openOverlay();
     });
     root.querySelector('.ov-close').addEventListener('click', closeOverlay);
+    const ovZipBtn = root.querySelector('.ov-zip');
+    ovZipBtn.addEventListener('click', () => exportAllZip(ovZipBtn));
     const ovReloadBtn = root.querySelector('.ov-reload');
     ovReloadBtn.addEventListener('click', () => withBusyButton(ovReloadBtn, 'Reloading…', async () => {
       await ensureAppData(true);
@@ -713,6 +716,7 @@
                 <button type="button" class="density-btn active" data-density="m">M</button>
                 <button type="button" class="density-btn" data-density="l">L</button>
               </div>
+              <button type="button" class="ghost in-zip">Export .zip</button>
               <button type="button" class="ghost in-reload">Reload</button>
               <button type="button" class="ghost in-expand">Focus Gallery ↗</button>
             </div>
@@ -727,6 +731,8 @@
       inSub = inlineRoot.querySelector('.ov-sub');
       inStatus = inlineRoot.querySelector('.ov-status');
       inGrid = inlineRoot.querySelector('.grid');
+      const inZipBtn = inlineRoot.querySelector('.in-zip');
+      inZipBtn.addEventListener('click', () => exportAllZip(inZipBtn));
       const inReloadBtn = inlineRoot.querySelector('.in-reload');
       inReloadBtn.addEventListener('click', () => withBusyButton(inReloadBtn, 'Reloading…', async () => {
         await ensureAppData(true);
@@ -1375,6 +1381,149 @@
     );
     cards.forEach((c) => state[observerKey].observe(c));
     if (scrollRoot) scrollRoot.scrollTop = 0;
+  }
+
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function buildZipBlob(entries) {
+    const enc = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const entry of entries) {
+      const nameBytes = enc.encode(entry.name);
+      const data = entry.data;
+      const crc = crc32(data);
+
+      const lh = new ArrayBuffer(30 + nameBytes.length);
+      const lv = new DataView(lh);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, 0, true);
+      lv.setUint16(12, 0, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      new Uint8Array(lh, 30).set(nameBytes);
+      localParts.push(new Uint8Array(lh), data);
+
+      const ch = new ArrayBuffer(46 + nameBytes.length);
+      const cv = new DataView(ch);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      new Uint8Array(ch, 46).set(nameBytes);
+      centralParts.push(new Uint8Array(ch));
+
+      offset += 30 + nameBytes.length + data.length;
+    }
+
+    let centralSize = 0;
+    for (const p of centralParts) centralSize += p.length;
+    const eocd = new ArrayBuffer(22);
+    const ev = new DataView(eocd);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], { type: 'application/zip' });
+  }
+
+  function extFromBlob(blob, url) {
+    const t = (blob && blob.type) || '';
+    if (t.includes('webp')) return 'webp';
+    if (t.includes('jpeg') || t.includes('jpg')) return 'jpg';
+    if (t.includes('png')) return 'png';
+    const m = String(url || '').match(/\.(png|jpe?g|webp)(?:[?#]|$)/i);
+    return m ? m[1].toLowerCase() : 'png';
+  }
+
+  async function exportAllZip(btn) {
+    if (!state.screens.length) return;
+    await withBusyButton(btn, `Exporting 0 / ${state.screens.length}…`, async () => {
+      const total = state.screens.length;
+      const slug = (state.appName || 'mobbin-screens').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'screens';
+      const labelEl = btn.querySelector('span:last-child');
+      const entries = new Array(total);
+      let done = 0;
+      let cursor = 0;
+
+      const worker = async () => {
+        while (cursor < total) {
+          const i = cursor++;
+          const sid = state.screens[i];
+          try {
+            const info = await runLimited(() => getScreenInfo(sid), 1);
+            const url = info && (info.full || info.mid || info.thumb);
+            if (url) {
+              const res = await fetch(url);
+              if (res.ok) {
+                const blob = await res.blob();
+                const data = new Uint8Array(await blob.arrayBuffer());
+                const ext = extFromBlob(blob, url);
+                entries[i] = { name: `${slug}/${slug}-${pad3(i + 1)}.${ext}`, data };
+              }
+            }
+          } catch (_) {}
+          done += 1;
+          if (labelEl) labelEl.textContent = `Exporting ${done} / ${total}…`;
+        }
+      };
+
+      const workers = Array.from({ length: Math.min(8, total) }, () => worker());
+      await Promise.all(workers);
+
+      const valid = entries.filter(Boolean);
+      if (!valid.length) return;
+      if (labelEl) labelEl.textContent = 'Zipping…';
+      const zipBlob = buildZipBlob(valid);
+      const objUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = `${slug}-screens.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 3000);
+    });
   }
 
   async function copyImageToClipboard(url, btn) {
