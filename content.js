@@ -19,14 +19,17 @@
     appLoading: false,
     appError: null,
     appLoadedKey: null,
-    launcherHidden: false,
+    launcherHidden: true,
     overlayOpen: false,
     lightboxIndex: null,
+    gridDensity: 'm',
+    currentLbUrl: null,
     loadedCount: 0,
     concurrency: 0,
     queue: [],
     prefetchEpoch: 0,
     observer: null,
+    inlineObserver: null,
     keyHandler: null,
     lastFocus: null
   };
@@ -137,7 +140,18 @@
     .ov-title-wrap { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
     .ov-title { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ov-sub { font-family: var(--mono); font-size: 10.5px; color: var(--ink-muted); white-space: nowrap; }
-    .ov-acts { display: flex; align-items: center; gap: 6px; }
+    .ov-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .density-group {
+      display: inline-flex; align-items: center; padding: 2px;
+      background: var(--surface-2); border: 1px solid var(--line); border-radius: 9999px;
+    }
+    .density-btn {
+      border: 0; background: transparent; color: var(--ink-soft);
+      font: 500 10.5px/1 var(--mono); padding: 4px 8px; border-radius: 9999px;
+      cursor: pointer; transition: background 120ms, color 120ms;
+    }
+    .density-btn:hover { color: var(--ink); }
+    .density-btn.active { background: var(--accent); color: var(--ground); font-weight: 600; }
     .ghost {
       display: inline-flex; align-items: center; gap: 6px;
       background: var(--surface-2); border: 1px solid var(--line); color: var(--ink);
@@ -148,6 +162,12 @@
     .ghost:hover { border-color: var(--line-strong); background: var(--surface-hover); }
     .ov-body { flex: 1; overflow: auto; padding: 14px; position: relative; scrollbar-color: #3f3f46 transparent; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
+    .grid.density-s { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+    .grid.density-m { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
+    .grid.density-l { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 12px; }
+    .grid.is-web.density-s { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+    .grid.is-web.density-m { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .grid.is-web.density-l { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
     .card {
       position: relative; aspect-ratio: 1179 / 2556; border-radius: 10px;
       border: 1px solid var(--line); background: var(--surface);
@@ -155,6 +175,7 @@
       transition: transform 150ms var(--ease), border-color 150ms var(--ease);
       text-align: left; content-visibility: auto; contain-intrinsic-size: auto 430px;
     }
+    .grid.is-web .card { aspect-ratio: 16 / 10; contain-intrinsic-size: auto 220px; }
     .card:hover { border-color: rgba(255, 255, 255, .28); transform: translateY(-2px); }
     .card:active { transform: scale(0.985); }
     .card img.shot {
@@ -185,6 +206,22 @@
       pointer-events: none;
     }
     .card:hover .num, .card:focus-visible .num { opacity: 1; }
+    .card-acts {
+      position: absolute; top: 5px; right: 5px; z-index: 3;
+      display: flex; align-items: center; gap: 4px;
+      opacity: 0; transition: opacity 140ms var(--ease);
+    }
+    .card:hover .card-acts, .card:focus-within .card-acts { opacity: 1; }
+    .card-act {
+      width: 24px; height: 24px; border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, .16);
+      background: rgba(10, 10, 10, .82); color: var(--ink);
+      display: grid; place-items: center; cursor: pointer; padding: 0;
+      transition: background 120ms, border-color 120ms, color 120ms;
+    }
+    .card-act:hover { background: var(--accent); color: var(--ground); border-color: var(--accent); }
+    .card-act.ok { background: #22c55e; color: #052e16; border-color: #22c55e; }
+    .card-act svg { width: 12px; height: 12px; pointer-events: none; }
     .card .retry-flag {
       position: absolute; top: 5px; right: 5px; z-index: 2;
       width: 18px; height: 18px; border-radius: 9999px;
@@ -285,15 +322,43 @@
       .overlay.open, .lb.open { animation: none; }
     }
     @media (max-width: 600px) {
-      .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+      .grid, .grid.density-s, .grid.density-m, .grid.density-l { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+      .grid.is-web, .grid.is-web.density-s, .grid.is-web.density-m, .grid.is-web.density-l { grid-template-columns: 1fr; }
       .lb-stage { padding: 10px; gap: 6px; }
     }
+
+    /* ---------- Inline section ---------- */
+    .inline-wrap {
+      margin: 20px 0 36px;
+      background: var(--ground);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      color: var(--ink);
+      font: 400 13px/1.45 var(--sans);
+    }
+    .inline-hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
+    }
+    .inline-brand {
+      display: inline-flex; align-items: center; gap: 6px;
+      font: 600 12px/1 var(--sans); color: var(--ink); letter-spacing: -0.01em;
+    }
+    .inline-badge {
+      font: 500 10px/1 var(--mono); color: var(--ground); background: var(--accent);
+      padding: 3px 6px; border-radius: 9999px;
+    }
+    .inline-body { padding: 14px; }
   `;
 
   const LOCK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+  const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const DL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 
   let host, root, fab, fabCount, launcher, lSub, unlockBtn, fullBtn, overlay, ovTitle, ovSub, ovBody, ovStatus, gridEl, lb;
-  let lbApp, lbCnt, lbDl, lbPrev, lbNext, lbFrame;
+  let lbApp, lbCnt, lbCopy, lbSave, lbDl, lbPrev, lbNext, lbFrame;
+  let inlineHost, inlineRoot, inTitle, inSub, inStatus, inGrid;
 
   function ensureFonts() {
     if (document.getElementById(FONT_LINK_ID)) return;
@@ -312,22 +377,22 @@
     root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <style>${CSS}</style>
-      <button class="fab is-hidden" type="button" aria-label="Open Mobbin Unlocker">
+      <button class="fab is-hidden" type="button" aria-label="Open Open-Mobbins Focus Gallery">
         ${LOCK_SVG}
-        <span>Unlock all screens</span>
+        <span>Focus gallery</span>
         <span class="count mono" hidden></span>
       </button>
 
-      <section class="launcher is-hidden" role="dialog" aria-label="Mobbin Unlocker">
+      <section class="launcher is-hidden" role="dialog" aria-label="Open-Mobbins">
         <div class="l-hdr">
           <div>
-            <div class="l-title">Mobbin Unlocker</div>
+            <div class="l-title">Open-Mobbins</div>
             <div class="l-sub">Loading screens…</div>
           </div>
           <button type="button" class="icon-btn l-close" aria-label="Close">×</button>
         </div>
         <div class="l-actions">
-          <button type="button" class="btn btn-primary l-unlock">Unlock all screens</button>
+          <button type="button" class="btn btn-primary l-unlock">Open Focus Gallery</button>
           <a class="btn btn-secondary l-full" href="#" role="button">Full-res ↗</a>
         </div>
       </section>
@@ -339,13 +404,18 @@
             <span class="ov-sub mono"></span>
           </div>
           <div class="ov-acts">
+            <div class="density-group" role="group" aria-label="Grid density">
+              <button type="button" class="density-btn" data-density="s">S</button>
+              <button type="button" class="density-btn active" data-density="m">M</button>
+              <button type="button" class="density-btn" data-density="l">L</button>
+            </div>
             <button type="button" class="ghost ov-reload">Reload</button>
             <button type="button" class="icon-btn ov-close" aria-label="Close">×</button>
           </div>
         </div>
         <div class="ov-body">
           <div class="ov-status"></div>
-          <div class="grid"></div>
+          <div class="grid density-m"></div>
         </div>
       </div>
 
@@ -353,7 +423,9 @@
         <div class="lb-top">
           <div class="lb-meta"><b class="lb-app"></b><span class="lb-cnt mono"></span></div>
           <div class="lb-acts">
-            <a class="ghost lb-dl" target="_blank" rel="noreferrer">Open full-res ↗</a>
+            <button type="button" class="ghost lb-copy">Copy</button>
+            <button type="button" class="ghost lb-save">Download</button>
+            <a class="ghost lb-dl" target="_blank" rel="noreferrer">Full-res ↗</a>
             <button type="button" class="icon-btn lb-close" aria-label="Close">×</button>
           </div>
         </div>
@@ -385,14 +457,15 @@
     lb = root.querySelector('.lb');
     lbApp = root.querySelector('.lb-app');
     lbCnt = root.querySelector('.lb-cnt');
+    lbCopy = root.querySelector('.lb-copy');
+    lbSave = root.querySelector('.lb-save');
     lbDl = root.querySelector('.lb-dl');
     lbPrev = root.querySelector('.lb-prev');
     lbNext = root.querySelector('.lb-next');
     lbFrame = root.querySelector('.lb-frame');
 
     fab.addEventListener('click', () => {
-      state.launcherHidden = false;
-      updateChrome();
+      openOverlay();
     });
     root.querySelector('.l-close').addEventListener('click', () => {
       state.launcherHidden = true;
@@ -404,7 +477,22 @@
       openFullResShortcut();
     });
     root.querySelector('.ov-close').addEventListener('click', closeOverlay);
-    root.querySelector('.ov-reload').addEventListener('click', () => ensureAppData(true).then(renderOverlay));
+    root.querySelector('.ov-reload').addEventListener('click', () => ensureAppData(true).then(() => {
+      renderInline();
+      renderOverlay();
+    }));
+    root.querySelectorAll('.density-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setGridDensity(btn.dataset.density));
+    });
+    lbCopy.addEventListener('click', () => {
+      if (state.currentLbUrl) copyImageToClipboard(state.currentLbUrl, lbCopy);
+    });
+    lbSave.addEventListener('click', () => {
+      if (state.currentLbUrl) {
+        const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        downloadImageUrl(state.currentLbUrl, `${slug}-${pad3((state.lightboxIndex || 0) + 1)}.png`);
+      }
+    });
     lb.querySelector('.lb-close').addEventListener('click', closeLightbox);
     lbPrev.addEventListener('click', () => stepLightbox(-1));
     lbNext.addEventListener('click', () => stepLightbox(1));
@@ -413,6 +501,87 @@
     });
 
     document.documentElement.appendChild(host);
+  }
+
+  function ensureInlineUi() {
+    if (!state.route) {
+      if (inlineHost && inlineHost.isConnected) inlineHost.remove();
+      return null;
+    }
+    const main = document.querySelector('main');
+    if (!main) return null;
+    if (!inlineHost) {
+      inlineHost = document.createElement('div');
+      inlineHost.id = 'open-mobbins-inline-host';
+      inlineRoot = inlineHost.attachShadow({ mode: 'open' });
+      inlineRoot.innerHTML = `
+        <style>${CSS}</style>
+        <section class="inline-wrap" aria-label="Open-Mobbins Inline Gallery">
+          <div class="inline-hdr">
+            <div class="ov-title-wrap">
+              <span class="inline-brand">Open-Mobbins <span class="inline-badge">INLINE</span></span>
+              <span class="ov-title"></span>
+              <span class="ov-sub mono"></span>
+            </div>
+            <div class="ov-acts">
+              <div class="density-group" role="group" aria-label="Grid density">
+                <button type="button" class="density-btn" data-density="s">S</button>
+                <button type="button" class="density-btn active" data-density="m">M</button>
+                <button type="button" class="density-btn" data-density="l">L</button>
+              </div>
+              <button type="button" class="ghost in-reload">Reload</button>
+              <button type="button" class="ghost in-expand">Focus Gallery ↗</button>
+            </div>
+          </div>
+          <div class="inline-body">
+            <div class="ov-status"></div>
+            <div class="grid density-m"></div>
+          </div>
+        </section>
+      `;
+      inTitle = inlineRoot.querySelector('.ov-title');
+      inSub = inlineRoot.querySelector('.ov-sub');
+      inStatus = inlineRoot.querySelector('.ov-status');
+      inGrid = inlineRoot.querySelector('.grid');
+      inlineRoot.querySelector('.in-reload').addEventListener('click', () => ensureAppData(true).then(() => {
+        renderInline();
+        if (state.overlayOpen) renderOverlay();
+      }));
+      inlineRoot.querySelector('.in-expand').addEventListener('click', openOverlay);
+      inlineRoot.querySelectorAll('.density-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setGridDensity(btn.dataset.density));
+      });
+    }
+    if (!inlineHost.isConnected || !main.contains(inlineHost)) {
+      const paywall = main.querySelector('[data-open-mobbins-paywall]');
+      if (paywall && paywall.parentElement) {
+        paywall.parentElement.insertBefore(inlineHost, paywall);
+      } else {
+        main.appendChild(inlineHost);
+      }
+    }
+    return inlineHost;
+  }
+
+  function setGridDensity(density) {
+    if (!['s', 'm', 'l'].includes(density)) return;
+    state.gridDensity = density;
+    [root, inlineRoot].forEach((r) => {
+      if (!r) return;
+      r.querySelectorAll('.density-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.density === density);
+      });
+      const g = r.querySelector('.grid');
+      if (g) {
+        g.classList.remove('density-s', 'density-m', 'density-l');
+        g.classList.add(`density-${density}`);
+      }
+    });
+  }
+
+  function isWebPlatform() {
+    const p = (state.platform || '').toLowerCase();
+    return p === 'web' || p === 'desktop';
   }
 
   function parseRoute() {
@@ -693,7 +862,7 @@
       lSub.textContent = bits.join(' · ');
     }
     unlockBtn.disabled = state.appLoading;
-    unlockBtn.textContent = state.appLoading ? 'Loading…' : 'Unlock all screens';
+    unlockBtn.textContent = state.appLoading ? 'Loading…' : 'Open Focus Gallery';
   }
 
   async function ensureAppData(force) {
@@ -704,6 +873,7 @@
     state.appLoading = true;
     state.appError = null;
     updateChrome();
+    renderInline();
     try {
       let rscArr = null;
       try {
@@ -727,54 +897,87 @@
     } finally {
       state.appLoading = false;
       updateChrome();
+      renderInline();
       if (state.overlayOpen) renderOverlay();
     }
   }
 
-  function setStatus(html) {
+  function setStatusInto(el, html) {
+    if (!el) return;
     if (!html) {
-      ovStatus.innerHTML = '';
-      ovStatus.style.display = 'none';
+      el.innerHTML = '';
+      el.style.display = 'none';
       return;
     }
-    ovStatus.style.display = 'block';
-    ovStatus.innerHTML = html;
+    el.style.display = 'block';
+    el.innerHTML = html;
   }
 
-  function renderOverlay() {
-    if (!state.overlayOpen) return;
+  function renderGalleryView(titleEl, subEl, statusEl, targetGrid, scrollRoot, observerKey, retryFn) {
     const name = state.appName || (state.route && state.route.pretty) || 'App';
-    ovTitle.textContent = name;
+    titleEl.textContent = name;
     const bits = [];
     if (state.screens.length) bits.push(`${state.screens.length} screens`);
     if (state.platform) bits.push(state.platform.toUpperCase());
     bits.push('lazy 360w');
-    ovSub.textContent = bits.join(' · ');
+    subEl.textContent = bits.join(' · ');
+
+    targetGrid.classList.toggle('is-web', isWebPlatform());
+    targetGrid.classList.remove('density-s', 'density-m', 'density-l');
+    targetGrid.classList.add(`density-${state.gridDensity}`);
 
     if (state.appLoading) {
-      gridEl.innerHTML = '';
-      setStatus('<div class="center"><div class="spin"></div><div>Loading screens…</div></div>');
+      targetGrid.innerHTML = '';
+      setStatusInto(statusEl, '<div class="center"><div class="spin"></div><div>Loading screens…</div></div>');
       return;
     }
     if (state.appError) {
-      gridEl.innerHTML = '';
+      targetGrid.innerHTML = '';
       const msg = String((state.appError && state.appError.message) || state.appError);
-      setStatus(`<div class="err-box">
-        <div class="err-txt">Session expired or rate limited</div>
-        <div class="err-sub">${escapeHtml(msg)}</div>
-        <button type="button" class="btn-w ov-retry">Retry</button>
-      </div>`);
-      const retry = root.querySelector('.ov-retry');
-      if (retry) retry.addEventListener('click', () => ensureAppData(true).then(renderOverlay));
+      setStatusInto(
+        statusEl,
+        `<div class="err-box">
+          <div class="err-txt">Session expired or rate limited</div>
+          <div class="err-sub">${escapeHtml(msg)}</div>
+          <button type="button" class="btn-w ov-retry">Retry</button>
+        </div>`
+      );
+      const retry = statusEl.querySelector('.ov-retry');
+      if (retry) retry.addEventListener('click', retryFn);
       return;
     }
     if (!state.screens.length) {
-      gridEl.innerHTML = '';
-      setStatus('<div class="center"><div class="zero">0</div><div>No screens found</div></div>');
+      targetGrid.innerHTML = '';
+      setStatusInto(statusEl, '<div class="center"><div class="zero">0</div><div>No screens found</div></div>');
       return;
     }
-    setStatus('');
-    renderGrid();
+    setStatusInto(statusEl, '');
+    renderGridInto(targetGrid, scrollRoot, observerKey);
+  }
+
+  function renderInline() {
+    if (!state.route) {
+      if (state.inlineObserver) {
+        state.inlineObserver.disconnect();
+        state.inlineObserver = null;
+      }
+      if (inlineHost && inlineHost.isConnected) inlineHost.remove();
+      return;
+    }
+    if (!ensureInlineUi()) return;
+    renderGalleryView(inTitle, inSub, inStatus, inGrid, null, 'inlineObserver', () =>
+      ensureAppData(true).then(() => {
+        renderInline();
+        if (state.overlayOpen) renderOverlay();
+      })
+    );
+  }
+
+  function renderOverlay() {
+    if (!state.overlayOpen) return;
+    renderGalleryView(ovTitle, ovSub, ovStatus, gridEl, ovBody, 'observer', () =>
+      ensureAppData(true).then(renderOverlay)
+    );
     startPrefetch();
   }
 
@@ -801,39 +1004,120 @@
     if (state.lastFocus && state.lastFocus.isConnected && state.lastFocus.focus) state.lastFocus.focus();
   }
 
-  function renderGrid() {
-    if (state.observer) state.observer.disconnect();
-    gridEl.innerHTML = '';
+  function renderGridInto(targetGrid, scrollRoot, observerKey) {
+    if (state[observerKey]) state[observerKey].disconnect();
+    targetGrid.innerHTML = '';
     const cards = [];
     state.screens.forEach((sid, idx) => {
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
       card.className = 'card';
       card.dataset.index = String(idx);
       card.title = `Screen #${idx + 1}`;
       card.setAttribute('aria-label', `Screen ${idx + 1}`);
-      card.innerHTML = `<div class="ph"></div><span class="num mono">#${idx + 1}</span>`;
-      card.addEventListener('click', () => {
+      card.innerHTML = `
+        <div class="ph"></div>
+        <span class="num mono">#${idx + 1}</span>
+        <div class="card-acts">
+          <button type="button" class="card-act act-copy" title="Copy image" aria-label="Copy image">${COPY_SVG}</button>
+          <button type="button" class="card-act act-dl" title="Download image" aria-label="Download image">${DL_SVG}</button>
+        </div>
+      `;
+      const activate = () => {
         if (card.dataset.ready === '1') openLightbox(idx);
         else if (card.dataset.ready === 'err') loadCard(card, idx);
+      };
+      card.addEventListener('click', activate);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate();
+        }
       });
-      gridEl.appendChild(card);
+      const copyBtn = card.querySelector('.act-copy');
+      const dlBtn = card.querySelector('.act-dl');
+      copyBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const info = await getScreenInfo(sid).catch(() => null);
+        const url = info && (info.full || info.mid || info.thumb);
+        if (url) copyImageToClipboard(url, copyBtn);
+      });
+      dlBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const info = await getScreenInfo(sid).catch(() => null);
+        const url = info && (info.full || info.mid || info.thumb);
+        if (url) {
+          const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          downloadImageUrl(url, `${slug}-${pad3(idx + 1)}.png`);
+        }
+      });
+      targetGrid.appendChild(card);
       cards.push(card);
     });
 
-    state.observer = new IntersectionObserver(
+    state[observerKey] = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           const card = entry.target;
-          state.observer.unobserve(card);
+          state[observerKey].unobserve(card);
           loadCard(card, Number(card.dataset.index));
         }
       },
-      { root: ovBody, rootMargin: '180px 0px' }
+      { root: scrollRoot, rootMargin: '180px 0px' }
     );
-    cards.forEach((c) => state.observer.observe(c));
-    ovBody.scrollTop = 0;
+    cards.forEach((c) => state[observerKey].observe(c));
+    if (scrollRoot) scrollRoot.scrollTop = 0;
+  }
+
+  async function copyImageToClipboard(url, btn) {
+    const orig = btn.innerHTML;
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      let pngBlob = blob;
+      if (blob.type !== 'image/png') {
+        const bmp = await createImageBitmap(blob);
+        const canvas = document.createElement('canvas');
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+        canvas.getContext('2d').drawImage(bmp, 0, 0);
+        pngBlob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      btn.classList.add('ok');
+      if (btn.classList.contains('ghost')) btn.textContent = 'Copied';
+      setTimeout(() => {
+        btn.classList.remove('ok');
+        btn.innerHTML = orig;
+      }, 1200);
+    } catch (_) {
+      try {
+        await navigator.clipboard.writeText(url);
+        if (btn.classList.contains('ghost')) {
+          btn.textContent = 'URL copied';
+          setTimeout(() => { btn.innerHTML = orig; }, 1200);
+        }
+      } catch (_) {}
+    }
+  }
+
+  async function downloadImageUrl(url, filename) {
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+    } catch (_) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
   }
 
   function startPrefetch() {
@@ -893,6 +1177,9 @@
         img.className = 'shot';
         img.onload = () => {
           if (ph) ph.classList.add('hide');
+          if (img.naturalWidth && img.naturalHeight) {
+            card.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+          }
           img.classList.add('loaded');
           card.appendChild(img);
           card.dataset.ready = '1';
@@ -941,6 +1228,7 @@
   function closeLightbox() {
     if (state.lightboxIndex == null) return;
     state.lightboxIndex = null;
+    state.currentLbUrl = null;
     lb.classList.remove('open');
     lbFrame.innerHTML = '';
     lbDl.removeAttribute('href');
@@ -975,6 +1263,7 @@
     const sid = state.screens[idx];
     lbApp.textContent = state.appName || (state.route && state.route.pretty) || 'App';
     lbCnt.textContent = `#${pad3(idx + 1)} / ${pad3(total)} · 1920w`;
+    state.currentLbUrl = null;
     lbDl.removeAttribute('href');
     lbPrev.disabled = idx === 0;
     lbNext.disabled = idx === total - 1;
@@ -993,6 +1282,7 @@
       if (state.lightboxIndex !== idx) return;
       const url = info.full || info.mid || info.thumb;
       if (!url) throw new Error('No image URL');
+      state.currentLbUrl = url;
       lbDl.href = url;
       if (previewUrl && previewUrl === url) {
         showLbImage(url, false);
@@ -1056,6 +1346,9 @@
         font-weight: 700 !important;
         letter-spacing: 0.03em !important;
       }
+      [data-open-mobbins-paywall] {
+        display: none !important;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -1064,20 +1357,26 @@
     if (!state.route) return;
     ensurePageStyle();
     const host = document.getElementById('mobbin-unlocker-host');
+    const inline = document.getElementById('open-mobbins-inline-host');
     const scope = document.querySelector('main') || document.body;
     if (!scope) return;
 
     const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
     let textNode;
     while ((textNode = walker.nextNode())) {
-      if (host && host.contains(textNode)) continue;
+      if ((host && host.contains(textNode)) || (inline && inline.contains(textNode))) continue;
       const value = textNode.nodeValue;
       if (!value) continue;
       if (value.includes('Upgrade for full access to')) {
         textNode.nodeValue = value.replace(
           'Upgrade for full access to',
-          'All screens unlocked by Mobbin Unlocker —'
+          'All screens unlocked by Open-Mobbins —'
         );
+        const parentEl = textNode.parentElement;
+        const paywallBox = parentEl && parentEl.closest('section, div[class]');
+        if (paywallBox && paywallBox !== scope && !paywallBox.contains(scope)) {
+          paywallBox.dataset.openMobbinsPaywall = '1';
+        }
       }
       if (textNode.nodeValue.includes('other apps and sites')) {
         textNode.nodeValue = textNode.nodeValue.replace(/ and [\d,]+ other apps and sites/, '');
@@ -1086,12 +1385,12 @@
 
     const nodes = scope.querySelectorAll('span, button, a, p, div');
     for (const el of nodes) {
-      if (host && host.contains(el)) continue;
+      if ((host && host.contains(el)) || (inline && inline.contains(el))) continue;
       if (el.children.length) continue;
       const text = (el.textContent || '').trim();
       if (text === 'PRO') {
         el.textContent = 'UNLOCKED';
-        el.title = 'Unlocked by Mobbin Unlocker';
+        el.title = 'Unlocked by Open-Mobbins';
         el.dataset.mobbinUnlockerBadge = '1';
         el.style.setProperty('background', '#f4f4f5', 'important');
         el.style.setProperty('color', '#0a0a0a', 'important');
@@ -1099,9 +1398,11 @@
         el.style.setProperty('font-weight', '700', 'important');
       } else if (text === 'Get Pro') {
         el.textContent = 'Unlocked ✓';
-        el.title = 'Unlocked by Mobbin Unlocker';
+        el.title = 'Unlocked by Open-Mobbins';
       }
     }
+
+    ensureInlineUi();
   }
 
   function scheduleDecorate() {
@@ -1139,6 +1440,7 @@
       state.appLoadedKey = null;
       state.appError = null;
       updateChrome();
+      renderInline();
       if (state.overlayOpen) closeOverlay();
       closeLightbox();
       return;
@@ -1156,8 +1458,9 @@
       state.appLoadedKey = null;
       state.appError = null;
       state.loadedCount = 0;
-      state.launcherHidden = false;
+      state.launcherHidden = true;
       closeLightbox();
+      renderInline();
       if (state.overlayOpen) renderOverlay();
       updateChrome();
       ensureAppData();

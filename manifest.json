@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Mobbin Unlocker",
-  "version": "0.1.0",
-  "description": "View all locked Mobbin screens on demand using your own free Mobbin account.",
+  "name": "Open-Mobbins",
+  "version": "0.2.0",
+  "description": "View all locked Mobbin screens inline or in focus gallery using your own free Mobbin account.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
