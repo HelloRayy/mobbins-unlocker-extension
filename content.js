@@ -2,7 +2,7 @@
   if (window.__mobbinUnlockerLoaded) return;
   window.__mobbinUnlockerLoaded = true;
 
-  const MAX_CONCURRENCY = 5;
+  const MAX_CONCURRENCY = 3;
   const CACHE_PREFIX = 'mobbinUnlocker:v1:';
   const CACHE_TTL = 6 * 60 * 60 * 1000;
   const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -201,7 +201,10 @@
       transition: border-color 120ms, background 120ms;
     }
     .ghost:hover { border-color: var(--line-strong); background: var(--surface-hover); }
-    .ov-body { flex: 1; overflow: auto; padding: 14px 28px 40px; position: relative; scrollbar-color: #3f3f46 transparent; }
+    .ov-body {
+      flex: 1; overflow: auto; padding: 14px 28px 40px; position: relative;
+      scrollbar-color: #3f3f46 transparent; overscroll-behavior: contain; overflow-anchor: none;
+    }
     .ov-hero {
       text-align: center; padding: 28px 16px 26px;
       display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -241,7 +244,8 @@
       border: 1px solid rgba(255, 255, 255, 0.12); background: var(--surface);
       overflow: hidden; cursor: pointer; padding: 0; width: 100%;
       transition: transform 150ms var(--ease), border-color 150ms var(--ease);
-      text-align: left; content-visibility: auto; contain-intrinsic-size: auto 430px;
+      text-align: left; contain: layout style paint;
+      content-visibility: auto; contain-intrinsic-size: auto 430px;
     }
     .grid.is-web .card { aspect-ratio: 16 / 10; contain-intrinsic-size: auto 220px; }
     .card:hover { border-color: rgba(255, 255, 255, .28); transform: translateY(-2px); }
@@ -255,14 +259,12 @@
     .card img.blur-ph {
       position: absolute; inset: 0; width: 100%; height: 100%;
       object-fit: cover; object-position: top;
-      filter: blur(12px); transform: scale(1.12); opacity: .85;
+      opacity: .35;
       pointer-events: none; z-index: 0;
     }
     .card .ph {
       position: absolute; inset: 0;
-      background: linear-gradient(100deg, #141414 25%, #242424 50%, #141414 75%);
-      background-size: 200% 100%;
-      animation: shimmer 1.4s ease-in-out infinite;
+      background: #161618;
     }
     .card .ph.hide { display: none; }
     .card .num {
@@ -356,7 +358,7 @@
     }
     .lb-frame img {
       max-width: min(100%, 680px); max-height: 100%; object-fit: contain;
-      border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface);
+      border-radius: 0; border: 1px solid var(--line-strong); background: var(--surface);
       display: block; transition: opacity 200ms var(--ease), filter 200ms var(--ease);
     }
     .lb-peek {
@@ -374,7 +376,7 @@
     .lb-peek[hidden] { display: flex; visibility: hidden; pointer-events: none; }
     .lb-peek img {
       max-width: 100%; max-height: 100%; object-fit: contain;
-      border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
+      border-radius: 0; border: 1px solid var(--line); background: var(--surface);
       display: block; pointer-events: none;
     }
     @media (max-width: 780px) {
@@ -1233,9 +1235,52 @@
     if (state.lastFocus && state.lastFocus.isConnected && state.lastFocus.focus) state.lastFocus.focus();
   }
 
+  function bindGridDelegation(targetGrid) {
+    if (targetGrid.dataset.delegated === '1') return;
+    targetGrid.dataset.delegated = '1';
+
+    targetGrid.addEventListener('click', async (e) => {
+      const actBtn = e.target.closest('.card-act');
+      const card = e.target.closest('.card');
+      if (!card) return;
+      const idx = Number(card.dataset.index);
+      const sid = state.screens[idx];
+      if (!sid) return;
+
+      if (actBtn) {
+        e.stopPropagation();
+        const info = await getScreenInfo(sid).catch(() => null);
+        const url = info && (info.full || info.mid || info.thumb);
+        if (!url) return;
+        if (actBtn.classList.contains('act-copy')) {
+          copyImageToClipboard(url, actBtn);
+        } else if (actBtn.classList.contains('act-dl')) {
+          const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          downloadImageUrl(url, `${slug}-${pad3(idx + 1)}.png`);
+        }
+        return;
+      }
+
+      if (card.dataset.ready === '1') openLightbox(idx);
+      else if (card.dataset.ready === 'err') loadCard(card, idx);
+    });
+
+    targetGrid.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('.card');
+      if (!card || e.target !== card) return;
+      e.preventDefault();
+      const idx = Number(card.dataset.index);
+      if (card.dataset.ready === '1') openLightbox(idx);
+      else if (card.dataset.ready === 'err') loadCard(card, idx);
+    });
+  }
+
   function renderGridInto(targetGrid, scrollRoot, observerKey) {
     if (state[observerKey]) state[observerKey].disconnect();
+    bindGridDelegation(targetGrid);
     targetGrid.innerHTML = '';
+    const frag = document.createDocumentFragment();
     const cards = [];
     state.screens.forEach((sid, idx) => {
       const card = document.createElement('div');
@@ -1247,43 +1292,16 @@
       card.setAttribute('aria-label', `Screen ${idx + 1}`);
       card.innerHTML = `
         <div class="ph"></div>
-        <span class="num mono">#${idx + 1}</span>
+        <span class="num">#${idx + 1}</span>
         <div class="card-acts">
           <button type="button" class="card-act act-copy" title="Copy image" aria-label="Copy image">${COPY_SVG}</button>
           <button type="button" class="card-act act-dl" title="Download image" aria-label="Download image">${DL_SVG}</button>
         </div>
       `;
-      const activate = () => {
-        if (card.dataset.ready === '1') openLightbox(idx);
-        else if (card.dataset.ready === 'err') loadCard(card, idx);
-      };
-      card.addEventListener('click', activate);
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          activate();
-        }
-      });
-      const copyBtn = card.querySelector('.act-copy');
-      const dlBtn = card.querySelector('.act-dl');
-      copyBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const info = await getScreenInfo(sid).catch(() => null);
-        const url = info && (info.full || info.mid || info.thumb);
-        if (url) copyImageToClipboard(url, copyBtn);
-      });
-      dlBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const info = await getScreenInfo(sid).catch(() => null);
-        const url = info && (info.full || info.mid || info.thumb);
-        if (url) {
-          const slug = (state.appName || 'screen').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-          downloadImageUrl(url, `${slug}-${pad3(idx + 1)}.png`);
-        }
-      });
-      targetGrid.appendChild(card);
+      frag.appendChild(card);
       cards.push(card);
     });
+    targetGrid.appendChild(frag);
 
     state[observerKey] = new IntersectionObserver(
       (entries) => {
@@ -1366,7 +1384,7 @@
       }
       if (!sid) return;
       runLimited(() => getScreenInfo(sid), 0)
-        .then(() => setTimeout(step, 40))
+        .then(() => setTimeout(step, 120))
         .catch(() => setTimeout(step, 1200));
     };
     setTimeout(step, 500);
@@ -1406,9 +1424,6 @@
         img.className = 'shot';
         img.onload = () => {
           if (ph) ph.classList.add('hide');
-          if (img.naturalWidth && img.naturalHeight) {
-            card.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
-          }
           img.classList.add('loaded');
           card.appendChild(img);
           card.dataset.ready = '1';
