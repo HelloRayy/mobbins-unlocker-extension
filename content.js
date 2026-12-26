@@ -336,7 +336,7 @@
     /* ---------- Lightbox ---------- */
     .lb {
       position: fixed; inset: 0; z-index: 2147483647; display: none;
-      flex-direction: column; background: rgba(5, 5, 5, .97);
+      flex-direction: column; background: var(--ground);
       color: var(--ink); font: 400 13px/1.45 var(--sans);
     }
     .lb.open { display: flex; animation: fadeIn 180ms var(--ease); }
