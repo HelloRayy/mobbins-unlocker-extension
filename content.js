@@ -347,17 +347,39 @@
     .lb-cnt { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .lb-acts { display: flex; align-items: center; gap: 6px; flex: none; }
     .lb-stage {
-      flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between;
-      gap: 16px; padding: 14px 20px;
+      flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+      gap: 20px; padding: 14px 20px; overflow: hidden;
     }
     .lb-frame {
       height: 100%; max-height: 100%; display: flex; align-items: center; justify-content: center;
-      min-width: 0; flex: 1;
+      min-width: 0; flex: 0 1 auto; position: relative; z-index: 2;
     }
     .lb-frame img {
       max-width: min(100%, 680px); max-height: 100%; object-fit: contain;
       border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface);
       display: block; transition: opacity 200ms var(--ease), filter 200ms var(--ease);
+    }
+    .lb-peek {
+      height: 82%; max-height: 82%; width: min(260px, 22vw);
+      display: flex; align-items: center; justify-content: center;
+      flex: 0 0 auto; cursor: pointer; border: 0; background: transparent; padding: 0;
+      opacity: 0.32; transform: scale(0.94);
+      transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+      position: relative; z-index: 1;
+    }
+    .lb-peek-prev { justify-content: flex-end; mask-image: linear-gradient(to left, rgba(0,0,0,1) 35%, rgba(0,0,0,0) 100%); -webkit-mask-image: linear-gradient(to left, rgba(0,0,0,1) 35%, rgba(0,0,0,0) 100%); }
+    .lb-peek-next { justify-content: flex-start; mask-image: linear-gradient(to right, rgba(0,0,0,1) 35%, rgba(0,0,0,0) 100%); -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,1) 35%, rgba(0,0,0,0) 100%); }
+    .lb-peek:hover { opacity: 0.68; transform: scale(0.98); }
+    .lb-peek:active { transform: scale(0.96); }
+    .lb-peek[hidden] { display: flex; visibility: hidden; pointer-events: none; }
+    .lb-peek img {
+      max-width: 100%; max-height: 100%; object-fit: contain;
+      border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
+      display: block; pointer-events: none;
+    }
+    @media (max-width: 780px) {
+      .lb-peek { display: none !important; }
+      .lb-stage { justify-content: space-between; gap: 8px; }
     }
     .lb-frame img.preview { filter: blur(1.5px); opacity: .85; }
     .lb-loading { color: var(--ink-soft); font-size: 12px; padding: 50px 24px; }
@@ -426,7 +448,7 @@
   const DL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 
   let host, root, fab, fabCount, launcher, lIcon, lTitle, lPill, lSub, lStatNum, lStatMeta, unlockBtn, dismissBtn, overlay, ovTitle, ovSub, ovHero, ovHeroTitle, ovHeroSub, ovBody, ovStatus, gridEl, lb;
-  let lbApp, lbCnt, lbCopy, lbSave, lbDl, lbPrev, lbNext, lbFrame;
+  let lbApp, lbCnt, lbCopy, lbSave, lbDl, lbPrev, lbNext, lbPeekPrev, lbPeekNext, lbFrame;
   let inlineHost, inlineRoot, inTitle, inSub, inStatus, inGrid;
 
   function ensureFonts() {
@@ -517,7 +539,9 @@
         </div>
         <div class="lb-stage">
           <button type="button" class="nav lb-prev" aria-label="Previous screen">‹</button>
+          <button type="button" class="lb-peek lb-peek-prev" aria-label="Previous screen" hidden></button>
           <div class="lb-frame"></div>
+          <button type="button" class="lb-peek lb-peek-next" aria-label="Next screen" hidden></button>
           <button type="button" class="nav lb-next" aria-label="Next screen">›</button>
         </div>
         <div class="lb-foot">
@@ -556,6 +580,8 @@
     lbDl = root.querySelector('.lb-dl');
     lbPrev = root.querySelector('.lb-prev');
     lbNext = root.querySelector('.lb-next');
+    lbPeekPrev = root.querySelector('.lb-peek-prev');
+    lbPeekNext = root.querySelector('.lb-peek-next');
     lbFrame = root.querySelector('.lb-frame');
 
     fab.addEventListener('click', () => {
@@ -599,6 +625,8 @@
     lb.querySelector('.lb-close').addEventListener('click', closeLightbox);
     lbPrev.addEventListener('click', () => stepLightbox(-1));
     lbNext.addEventListener('click', () => stepLightbox(1));
+    lbPeekPrev.addEventListener('click', () => stepLightbox(-1));
+    lbPeekNext.addEventListener('click', () => stepLightbox(1));
     lb.querySelector('.lb-stage').addEventListener('click', (e) => {
       if (e.target === e.currentTarget) closeLightbox();
     });
@@ -1408,6 +1436,10 @@
     state.currentLbUrl = null;
     lb.classList.remove('open');
     lbFrame.innerHTML = '';
+    lbPeekPrev.innerHTML = '';
+    lbPeekNext.innerHTML = '';
+    lbPeekPrev.hidden = true;
+    lbPeekNext.hidden = true;
     lbDl.removeAttribute('href');
     syncKeys();
   }
@@ -1433,6 +1465,34 @@
     lbFrame.appendChild(img);
   }
 
+  async function renderPeek(slotEl, targetIdx, expectedIdx) {
+    slotEl.innerHTML = '';
+    if (targetIdx < 0 || targetIdx >= state.screens.length) {
+      slotEl.hidden = true;
+      return;
+    }
+    slotEl.hidden = false;
+    const sid = state.screens[targetIdx];
+    const cached = state.cache.get(sid);
+    const meta = state.screenMeta.get(sid);
+    const quickUrl = (cached && (cached.mid || cached.thumb)) || (meta && meta.placeholder) || null;
+    const setImg = (url) => {
+      if (state.lightboxIndex !== expectedIdx || !url) return;
+      slotEl.innerHTML = '';
+      const img = new Image();
+      img.alt = `Screen ${targetIdx + 1}`;
+      img.src = url;
+      slotEl.appendChild(img);
+    };
+    if (quickUrl) setImg(quickUrl);
+    if (!cached || (!cached.mid && !cached.thumb)) {
+      try {
+        const info = await runLimited(() => getScreenInfo(sid), 0);
+        setImg(info && (info.mid || info.thumb));
+      } catch (_) {}
+    }
+  }
+
   async function renderLightbox() {
     const idx = state.lightboxIndex;
     if (idx == null) return;
@@ -1444,6 +1504,8 @@
     lbDl.removeAttribute('href');
     lbPrev.disabled = idx === 0;
     lbNext.disabled = idx === total - 1;
+    renderPeek(lbPeekPrev, idx - 1, idx);
+    renderPeek(lbPeekNext, idx + 1, idx);
 
     const cached = state.cache.get(sid);
     const meta = state.screenMeta.get(sid);
