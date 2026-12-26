@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Mobbin Dark Gallery</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root { --canvas: #141416; --canvas-ink: #8e8e93; }
+  :root {
+    --taste-ground: #0a0a0a;
+    --taste-surface: #141414;
+    --taste-surface-2: #1a1a1b;
+    --taste-surface-hover: #242426;
+    --taste-ink: #fefefe;
+    --taste-ink-soft: #9c9e9d;
+    --taste-ink-muted: #656666;
+    --taste-line: rgba(255, 255, 255, 0.08);
+    --taste-line-strong: rgba(255, 255, 255, 0.16);
+    --taste-accent: #fefefe;
+    --taste-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --taste-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --taste-radius: 20px;
+    --taste-ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  .tc-frame { background: transparent !important; box-shadow: none !important; }
+</style>
+<script src="canvas.js"></script>
+<script src="dx.js"></script>
+</head>
+<body>
+<!--
+TASTE · MOBBIN DARK GALLERY
+Source:   source.jpg (1856×916) · source.jpg is the reference: not committed, remove it before sharing
+Feels:    quiet obsidian gallery; bright rounded mobile screens floating on #0a0a0a with zero chrome clutter
+Rules:    - Ground #0a0a0a (42%), screen cards #fefefe (34%), secondary ink #9c9e9d, surface #141414/#1a1a1b
+          - Centered hero: 600 at 26/32 (-0.025em) above 14/20 subtext (-0.01em) and 36px white pill CTA
+          - Screen grid: ~84% viewport width, 7 columns at desktop with 22px gaps and 20px device card radius
+          - Hairlines 1px white at 8% on dark surfaces and 16% on hover; never drop shadows on grid cards
+          - Hover & press: 140ms cubic-bezier(.2,.8,.2,1); cards lift 2px, buttons scale 0.97 on :active
+Swaps:    Geist / Inter → Inter + JetBrains Mono (open-licence Google Fonts parity)
+Avoid:    saturated brand gradients, heavy box shadows on dark ground, tight card corners under 12px
+-->
+
+<template id="source" data-name="Source · Mobbin dark screen gallery (1856×916)" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 12px/16px var(--taste-sans); }
+    .wrap { padding: 14px; }
+    img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--taste-line); }
+    .meta { margin-top: 10px; color: var(--taste-ink-soft); font-family: var(--taste-mono); font-size: 11px; }
+  </style>
+  <div class="wrap">
+    <img src="source.jpg" alt="Mobbin dark gallery reference screenshot">
+    <div class="meta">source.jpg · 1856×916 · captured desktop reference</div>
+  </div>
+</template>
+
+<template id="palette" data-name="Palette · obsidian ground and bright screen surfaces" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-sans); border: 1px solid var(--taste-line); border-radius: 14px; }
+    .wrap { padding: 24px; }
+    .strip { display: flex; height: 96px; border-radius: 10px; overflow: hidden; border: 1px solid var(--taste-line-strong); }
+    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 16px; margin-top: 18px; }
+    .keys i { display: block; width: 16px; height: 16px; border-radius: 4px; margin-bottom: 6px; border: 1px solid var(--taste-line-strong); }
+    .hex { font-family: var(--taste-mono); font-size: 12px; color: var(--taste-ink); }
+    .role { color: var(--taste-ink-soft); font-size: 11.5px; }
+  </style>
+  <div class="wrap">
+    <div class="strip">
+      <div style="flex:42;background:#0a0a0a"></div>
+      <div style="flex:34;background:#fefefe"></div>
+      <div style="flex:8;background:#d7d7d5"></div>
+      <div style="flex:5;background:#ececec"></div>
+      <div style="flex:4;background:#9c9e9d"></div>
+      <div style="flex:3;background:#1a1a1b"></div>
+      <div style="flex:2;background:#656666"></div>
+      <div style="flex:2;background:#3b3b3b"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#0a0a0a"></i><div class="hex">#0a0a0a</div><div class="role">ground · 42%</div></div>
+      <div><i style="background:#fefefe"></i><div class="hex">#fefefe</div><div class="role">screen card &amp; CTA · 34%</div></div>
+      <div><i style="background:#d7d7d5"></i><div class="hex">#d7d7d5</div><div class="role">card soft ink · 8%</div></div>
+      <div><i style="background:#ececec"></i><div class="hex">#ececec</div><div class="role">card surface tint · 5%</div></div>
+      <div><i style="background:#9c9e9d"></i><div class="hex">#9c9e9d</div><div class="role">ink soft · 4%</div></div>
+      <div><i style="background:#1a1a1b"></i><div class="hex">#1a1a1b</div><div class="role">panel surface · 3%</div></div>
+      <div><i style="background:#656666"></i><div class="hex">#656666</div><div class="role">muted ink · 2%</div></div>
+      <div><i style="background:#3b3b3b"></i><div class="hex">#3b3b3b</div><div class="role">hairline border · 2%</div></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · Inter sans and JetBrains Mono" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); border: 1px solid var(--taste-line); border-radius: 14px; }
+    .card { padding: 24px; display: grid; grid-template-columns: auto 1fr; gap: 6px 24px; align-items: end; }
+    .aa { font-size: 96px; line-height: .82; letter-spacing: -0.04em; font-weight: 600; }
+    .set { font-size: 13.5px; line-height: 20px; color: var(--taste-ink-soft); word-break: break-all; }
+    .weights { grid-column: 1 / -1; margin-top: 18px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--taste-line); font-size: 18px; }
+    .weights span { font-size: 11.5px; font-weight: 400; color: var(--taste-ink-soft); font-family: var(--taste-mono); }
+    .name { grid-column: 1 / -1; margin-top: 12px; font-size: 12px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="card">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="weights">
+      <div style="font-weight:600">Access all 738,046 screens. <span>600 · hero, pill CTA</span></div>
+      <div style="font-weight:500">101 screens · iOS <span>500 · counts, controls</span></div>
+      <div style="font-weight:400">Supporting designers worldwide <span>400 · body, captions</span></div>
+      <div style="font-family:var(--taste-mono);font-weight:500;font-size:15px">#001 / 101 · 1920w <span>mono · tabular indices</span></div>
+    </div>
+    <div class="name">Inter + JetBrains Mono (swap for proprietary geometric sans)</div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · centered hero to micro count" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); border: 1px solid var(--taste-line); border-radius: 14px; }
+    .wrap { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+    .row { display: flex; flex-direction: column; gap: 4px; padding-bottom: 14px; border-bottom: 1px solid var(--taste-line); }
+    .row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .lbl { font-family: var(--taste-mono); font-size: 11px; color: var(--taste-ink-muted); }
+  </style>
+  <div class="wrap">
+    <div class="row">
+      <div style="font:600 26px/32px var(--taste-sans);letter-spacing:-0.025em">Access every screen on demand.</div>
+      <div class="lbl">hero · 600 · 26/32 · -0.025em</div>
+    </div>
+    <div class="row">
+      <div style="font:400 14px/20px var(--taste-sans);letter-spacing:-0.01em;color:var(--taste-ink-soft)">Browse the full library of <b style="color:var(--taste-ink);font-weight:600">101 screens</b> in full resolution.</div>
+      <div class="lbl">subtitle · 400 · 14/20 · -0.01em</div>
+    </div>
+    <div class="row">
+      <div style="font:600 13px/13px var(--taste-sans);letter-spacing:-0.01em">Unlock all screens</div>
+      <div class="lbl">pill action · 600 · 13/13 · -0.01em</div>
+    </div>
+    <div class="row">
+      <div style="font:400 12px/16px var(--taste-sans);color:var(--taste-ink-soft)">Supporting fast visual reference workflows</div>
+      <div class="lbl">caption · 400 · 12/16 · 0em</div>
+    </div>
+    <div class="row">
+      <div style="font:500 11px/12px var(--taste-mono);font-variant-numeric:tabular-nums;color:var(--taste-ink-soft)">#042 · IOS · 1920W</div>
+      <div class="lbl">micro badge · 500 · 11/12 · mono tabular-nums</div>
+    </div>
+  </div>
+</template>
+
+<template id="signature" data-name="Signature · centered hero over 7-column screen wall" data-w="920">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); border: 1px solid var(--taste-line); border-radius: 14px; overflow: hidden; }
+    .scene { padding: 36px 40px 28px; display: flex; flex-direction: column; align-items: center; }
+    .hero { text-align: center; max-width: 480px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    h2 { margin: 0; font: 600 24px/30px var(--taste-sans); letter-spacing: -0.025em; text-wrap: balance; }
+    p { margin: 0; font: 400 13px/18px var(--taste-sans); letter-spacing: -0.01em; color: var(--taste-ink-soft); }
+    p b { color: var(--taste-ink); font-weight: 600; }
+    .pill {
+      margin-top: 6px; height: 34px; padding: 0 16px; border-radius: 9999px; border: 0;
+      background: var(--taste-accent); color: var(--taste-ground);
+      font: 600 12.5px/1 var(--taste-sans); letter-spacing: -0.01em; cursor: pointer;
+      transition: transform 140ms var(--taste-ease), background 140ms var(--taste-ease);
+    }
+    .pill:hover { background: #e8e8ea; }
+    .pill:active { transform: scale(0.97); }
+    .pill:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .pill, .phone { transition: none; } }
+    .proof { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--taste-ink-soft); }
+    .avatars { display: flex; }
+    .avatars i {
+      width: 16px; height: 16px; border-radius: 9999px; border: 1.5px solid var(--taste-ground);
+      margin-left: -4px; display: block;
+    }
+    .avatars i:first-child { margin-left: 0; }
+    .wall {
+      width: 100%; margin-top: 30px;
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px;
+    }
+    .phone {
+      aspect-ratio: 9 / 19.5; border-radius: 14px; background: #fefefe;
+      border: 1px solid rgba(255, 255, 255, 0.14); padding: 10px 8px;
+      display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+      transition: transform 150ms var(--taste-ease);
+    }
+    .phone:hover { transform: translateY(-3px); }
+    .notch { width: 32%; height: 4px; border-radius: 999px; background: #e4e4e7; margin: 0 auto 8px; }
+    .bar { height: 7px; border-radius: 4px; background: #e4e4e7; width: 72%; }
+    .bar.sm { width: 48%; height: 5px; background: #f4f4f5; }
+    .box { flex: 1; margin: 8px 0; border-radius: 8px; background: #f4f4f5; border: 1px solid #ececec; display: grid; place-items: center; }
+    .dot { width: 22px; height: 22px; border-radius: 999px; background: #d7d7d5; }
+    .cta-mini { height: 14px; border-radius: 999px; background: #18181b; width: 100%; }
+  </style>
+  <div class="scene">
+    <div class="hero">
+      <h2>Access all 101 screens.</h2>
+      <p>Full-resolution mobile and web flows — <b>101 screens</b> ready to browse.</p>
+      <button type="button" class="pill">Unlocked ✓</button>
+      <div class="proof">
+        <div class="avatars">
+          <i style="background:#fbbd94"></i>
+          <i style="background:#93c5fd"></i>
+          <i style="background:#86efac"></i>
+          <i style="background:#fca5a5"></i>
+        </div>
+        <span>Built for instant design reference</span>
+      </div>
+    </div>
+    <div class="wall">
+      <div class="phone"><div><div class="notch"></div><div class="bar"></div></div><div class="box"><div class="dot"></div></div><div class="cta-mini"></div></div>
+      <div class="phone"><div><div class="notch"></div><div class="bar sm"></div></div><div class="box"><div class="dot" style="background:#fbbd94"></div></div><div class="cta-mini"></div></div>
+      <div class="phone"><div><div class="notch"></div><div class="bar"></div></div><div class="box"></div><div class="cta-mini" style="background:#d7d7d5"></div></div>
+      <div class="phone"><div><div class="notch"></div><div class="bar"></div></div><div class="box"><div class="dot" style="background:#3b3b3b"></div></div><div class="cta-mini"></div></div>
+      <div class="phone"><div><div class="notch"></div><div class="bar sm"></div></div><div class="box"></div><div class="cta-mini"></div></div>
+      <div class="phone"><div><div class="notch"></div><div class="bar"></div></div><div class="box"><div class="dot"></div></div><div class="cta-mini" style="background:#9c9e9d"></div></div>
+      <div class="phone"><div><div class="notch"></div><div class="bar sm"></div></div><div class="box"></div><div class="cta-mini"></div></div>
+    </div>
+  </div>
+</template>
+
+<template id="controls" data-name="Component · pill buttons, close icon and density switch" data-w="480">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); border: 1px solid var(--taste-line); border-radius: 14px; }
+    .wrap { padding: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .btn {
+      height: 36px; padding: 0 16px; border-radius: 9999px;
+      font: 600 12.5px/1 var(--taste-sans); letter-spacing: -0.01em; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: transform 120ms var(--taste-ease), background 140ms, border-color 140ms;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:focus-visible, .icon-btn:focus-visible, .seg button:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    .primary { background: var(--taste-accent); color: var(--taste-ground); border: 0; }
+    .primary:hover { background: #e8e8ea; }
+    .secondary { background: var(--taste-surface-2); color: var(--taste-ink); border: 1px solid var(--taste-line); font-weight: 500; }
+    .secondary:hover { background: var(--taste-surface-hover); border-color: var(--taste-line-strong); }
+    .disabled { background: var(--taste-accent); color: var(--taste-ground); border: 0; opacity: .45; cursor: not-allowed; }
+    .icon-btn {
+      width: 28px; height: 28px; border-radius: 9999px; border: 1px solid var(--taste-line);
+      background: var(--taste-surface-2); color: var(--taste-ink-soft); cursor: pointer; font-size: 15px;
+    }
+    .icon-btn:hover { color: var(--taste-ink); border-color: var(--taste-line-strong); background: var(--taste-surface-hover); }
+    .seg { display: inline-flex; padding: 2px; background: var(--taste-surface-2); border: 1px solid var(--taste-line); border-radius: 9999px; }
+    .seg button {
+      border: 0; background: transparent; color: var(--taste-ink-soft);
+      font: 500 11px/1 var(--taste-mono); padding: 6px 10px; border-radius: 9999px; cursor: pointer;
+    }
+    .seg button.active { background: var(--taste-accent); color: var(--taste-ground); font-weight: 600; }
+    @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+  </style>
+  <div class="wrap">
+    <button type="button" class="btn primary">Unlock all screens</button>
+    <button type="button" class="btn secondary">Full-res ↗</button>
+    <button type="button" class="btn disabled" disabled>Loading…</button>
+    <button type="button" class="icon-btn" aria-label="Close">×</button>
+    <div class="seg" role="group" aria-label="Density">
+      <button type="button" data-d="s">S</button>
+      <button type="button" class="active" data-d="m">M</button>
+      <button type="button" data-d="l">L</button>
+    </div>
+  </div>
+</template>
+<script>
+taste.setup('controls', (root) => {
+  const btns = root.querySelectorAll('.seg button');
+  btns.forEach((b) => b.addEventListener('click', () => {
+    btns.forEach((x) => x.classList.toggle('active', x === b));
+  }));
+});
+</script>
+
+<template id="launcher" data-name="Component · center unlock popup overlay" data-w="420">
+  <style>
+    :host {
+      display: grid; place-items: center;
+      background: rgba(5, 5, 5, 0.92);
+      padding: 28px 24px;
+      border: 1px solid var(--taste-line);
+      border-radius: 14px;
+      font-family: var(--taste-sans);
+    }
+    .modal {
+      width: 100%; max-width: 340px;
+      background: #171719;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      padding: 26px 24px 22px;
+      display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+      color: var(--taste-ink);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      animation: popIn 220ms var(--taste-ease) both;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .hdr-row {
+      display: flex; align-items: center; gap: 12px; width: 100%;
+    }
+    .app-icon {
+      width: 42px; height: 42px; flex: none;
+      border-radius: 11px;
+      background: #25d366;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: grid; place-items: center;
+      color: #ffffff;
+    }
+    .app-icon svg { width: 22px; height: 22px; }
+    .title-wrap {
+      display: flex; flex-direction: column; gap: 3px; min-width: 0;
+    }
+    .title-line {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .title {
+      font: 600 20px/1.15 var(--taste-sans);
+      letter-spacing: -0.025em;
+      color: var(--taste-ink);
+    }
+    .pill-tag {
+      padding: 3px 9px; border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      font: 500 11px/1.2 var(--taste-sans);
+      color: var(--taste-ink);
+    }
+    .sub {
+      font: 400 12.5px/1.35 var(--taste-sans);
+      color: var(--taste-ink-soft);
+    }
+    .stat-row {
+      margin-top: 18px;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .stat-num {
+      font: 600 28px/1 var(--taste-sans);
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--taste-ink);
+    }
+    .stat-meta {
+      display: flex; flex-direction: column;
+      font: 400 11.5px/1.3 var(--taste-sans);
+      color: var(--taste-ink-soft);
+    }
+    .acts {
+      width: 100%; margin-top: 18px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .btn {
+      width: 100%; border-radius: 9999px; padding: 0 16px;
+      font: 600 13.5px/1 var(--taste-sans); letter-spacing: -0.01em;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      transition: transform 120ms var(--taste-ease), background 140ms, border-color 140ms, color 140ms;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    .pri {
+      height: 42px;
+      background: var(--taste-accent); color: var(--taste-ground); border: 0;
+    }
+    .pri:hover { background: #e8e8ea; }
+    .ghost {
+      height: 36px;
+      background: transparent; color: var(--taste-ink-soft);
+      border: 1px solid transparent; font-weight: 500; font-size: 12.5px;
+    }
+    .ghost:hover {
+      background: rgba(255, 255, 255, 0.05); color: var(--taste-ink);
+    }
+    @media (prefers-reduced-motion: reduce) { .modal { animation: none; } .btn { transition: none; } }
+  </style>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Mobbin Unlocker">
+    <div class="hdr-row">
+      <div class="app-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      </div>
+      <div class="title-wrap">
+        <div class="title-line">
+          <div class="title">WhatsApp</div>
+          <span class="pill-tag">iOS</span>
+        </div>
+        <div class="sub">Simple, reliable, private</div>
+      </div>
+    </div>
+    <div class="stat-row">
+      <span class="stat-num">+101</span>
+      <div class="stat-meta">
+        <span>screens unlocked</span>
+        <span>full-res 1920w</span>
+      </div>
+    </div>
+    <div class="acts">
+      <button type="button" class="btn pri">Unlock all screens</button>
+      <button type="button" class="btn ghost">Not now</button>
+    </div>
+  </div>
+</template>
+
+<template id="application" data-name="Application · Fullscreen gallery opened on Unlock All click" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); border: 1px solid var(--taste-line); border-radius: 14px; overflow: hidden; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 16px; border-bottom: 1px solid var(--taste-line); background: var(--taste-ground);
+    }
+    .brand { display: flex; align-items: baseline; gap: 8px; }
+    .brand b { font-size: 13.5px; font-weight: 600; letter-spacing: -0.02em; }
+    .brand span { font-family: var(--taste-sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--taste-ink-muted); }
+    .acts { display: flex; align-items: center; gap: 6px; }
+    .seg { display: inline-flex; padding: 2px; background: var(--taste-surface-2); border: 1px solid var(--taste-line); border-radius: 9999px; }
+    .seg button { border: 0; background: transparent; color: var(--taste-ink-soft); font: 500 10.5px/1 var(--taste-sans); padding: 4px 8px; border-radius: 9999px; cursor: pointer; }
+    .seg button.active { background: var(--taste-accent); color: var(--taste-ground); font-weight: 600; }
+    .ghost {
+      height: 26px; padding: 0 10px; border-radius: 9999px;
+      background: var(--taste-surface-2); border: 1px solid var(--taste-line); color: var(--taste-ink);
+      font: 500 11px/1 var(--taste-sans); cursor: pointer;
+    }
+    .hero { text-align: center; padding: 26px 20px 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .hero h3 { margin: 0; font: 600 22px/28px var(--taste-sans); letter-spacing: -0.025em; text-wrap: balance; }
+    .hero p { margin: 0; font: 400 12.5px/18px var(--taste-sans); letter-spacing: -0.01em; color: var(--taste-ink-soft); }
+    .hero p b { color: var(--taste-ink); font-weight: 600; }
+    .status-pill {
+      margin-top: 4px; height: 28px; padding: 0 13px; border-radius: 9999px;
+      background: var(--taste-accent); color: var(--taste-ground);
+      font: 600 11.5px/28px var(--taste-sans); letter-spacing: -0.01em;
+    }
+    .grid {
+      padding: 0 20px 22px;
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px;
+    }
+    .grid.d-s { grid-template-columns: repeat(9, 1fr); gap: 6px; }
+    .grid.d-l { grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    .card {
+      position: relative; aspect-ratio: 9 / 19.5; border-radius: 10px;
+      background: #fefefe; border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 7px 6px; display: flex; flex-direction: column; justify-content: space-between;
+      cursor: pointer; transition: transform 140ms var(--taste-ease), border-color 140ms;
+    }
+    .card:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.34); }
+    .num {
+      position: absolute; top: 5px; left: 5px; padding: 2px 5px; border-radius: 5px;
+      background: rgba(10, 10, 10, 0.82); color: #fefefe;
+      font: 500 9px/1.2 var(--taste-sans); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 140ms;
+    }
+    .card:hover .num { opacity: 1; }
+    .ui-top { height: 4px; width: 55%; border-radius: 4px; background: #e4e4e7; margin: 2px auto 0; }
+    .ui-mid { flex: 1; margin: 6px 0; border-radius: 5px; background: #f4f4f5; }
+    .ui-btn { height: 10px; border-radius: 999px; background: #18181b; }
+    .seg button:focus-visible, .ghost:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .card, .num { transition: none; } }
+  </style>
+  <div class="topbar">
+    <div class="brand"><b>WhatsApp</b><span>101 screens · iOS</span></div>
+    <div class="acts">
+      <div class="seg" role="group" aria-label="Grid density">
+        <button type="button" data-d="s">S</button>
+        <button type="button" class="active" data-d="m">M</button>
+        <button type="button" data-d="l">L</button>
+      </div>
+      <button type="button" class="ghost">Reload</button>
+      <button type="button" class="ghost" aria-label="Close">×</button>
+    </div>
+  </div>
+  <div class="hero">
+    <h3>All 101 screens unlocked.</h3>
+    <p>Browse every <b>WhatsApp</b> screen in full resolution — click any screen to inspect.</p>
+    <span class="status-pill">Unlocked ✓</span>
+  </div>
+  <div class="grid">
+    <div class="card"><span class="num">#001</span><div class="ui-top"></div><div class="ui-mid"></div><div class="ui-btn"></div></div>
+    <div class="card"><span class="num">#002</span><div class="ui-top"></div><div class="ui-mid"></div><div class="ui-btn"></div></div>
+    <div class="card"><span class="num">#003</span><div class="ui-top"></div><div class="ui-mid"></div><div class="ui-btn"></div></div>
+    <div class="card"><span class="num">#004</span><div class="ui-top"></div><div class="ui-mid"></div><div class="ui-btn"></div></div>
+    <div class="card"><span class="num">#005</span><div class="ui-top"></div><div class="ui-mid"></div><div class="ui-btn"></div></div>
+    <div class="card"><span class="num">#006</span><div class="ui-top"></div><div class="ui-mid"></div><div class="ui-btn"></div></div>
+    <div class="card"><span class="num">#007</span><div class="ui-top"></div><div class="ui-mid"></div><div class="ui-btn"></div></div>
+  </div>
+</template>
+<script>
+taste.setup('application', (root) => {
+  const grid = root.querySelector('.grid');
+  const btns = root.querySelectorAll('.seg button');
+  btns.forEach((b) => b.addEventListener('click', () => {
+    btns.forEach((x) => x.classList.toggle('active', x === b));
+    grid.classList.remove('d-s', 'd-l');
+    if (b.dataset.d === 's') grid.classList.add('d-s');
+    if (b.dataset.d === 'l') grid.classList.add('d-l');
+  }));
+});
+</script>
+</body>
+</html>

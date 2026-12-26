@@ -11,6 +11,8 @@
     href: '',
     route: null,
     appName: '',
+    appTagline: '',
+    appIcon: '',
     platform: '',
     screens: [],
     screenMeta: new Map(),
@@ -19,7 +21,7 @@
     appLoading: false,
     appError: null,
     appLoadedKey: null,
-    launcherHidden: true,
+    launcherHidden: false,
     overlayOpen: false,
     lightboxIndex: null,
     gridDensity: 'm',
@@ -82,24 +84,63 @@
     }
     .fab .count[hidden] { display: none; }
 
-    /* ---------- Launcher card (card.html taste) ---------- */
+    /* ---------- Center Unlock Popup Overlay ---------- */
     .launcher {
-      position: fixed; right: 22px; bottom: 22px; z-index: 2147483646;
-      width: min(340px, calc(100vw - 32px));
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 16px;
-      display: flex; flex-direction: column; gap: 14px;
-      color: var(--ink);
-      box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
-      transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+      position: fixed; inset: 0; z-index: 2147483646;
+      display: grid; place-items: center; padding: 20px;
+      background: rgba(5, 5, 5, 0.72);
+      backdrop-filter: blur(6px);
     }
     .launcher.is-hidden { display: none; }
-    .l-hdr { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-    .l-title { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
-    .l-sub { font-size: 12px; color: var(--ink-soft); margin-top: 2px; line-height: 1.35; }
+    .modal {
+      width: 100%; max-width: 340px;
+      background: #171719;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      padding: 26px 24px 22px;
+      display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+      color: var(--ink);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      animation: popIn 220ms var(--ease) both;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .l-hdr-row { display: flex; align-items: center; gap: 12px; width: 100%; }
+    .l-icon {
+      width: 42px; height: 42px; flex: none; border-radius: 11px;
+      background: #242428; border: 1px solid rgba(255, 255, 255, 0.14);
+      display: grid; place-items: center; overflow: hidden;
+      font: 600 17px/1 var(--sans); color: var(--ink);
+    }
+    .l-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .l-title-wrap { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+    .l-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .l-title {
+      font: 600 20px/1.15 var(--sans); letter-spacing: -0.025em; color: var(--ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 195px;
+    }
+    .l-pill {
+      padding: 3px 9px; border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      font: 500 11px/1.2 var(--sans); color: var(--ink);
+    }
+    .l-pill[hidden] { display: none; }
+    .l-sub {
+      font: 400 12.5px/1.35 var(--sans); color: var(--ink-soft);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
     .l-sub.error { color: #fca5a5; }
+    .l-stat-row { margin-top: 18px; display: flex; align-items: center; gap: 10px; }
+    .l-stat-num {
+      font: 600 28px/1 var(--sans); letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums; color: var(--ink);
+    }
+    .l-stat-meta {
+      display: flex; flex-direction: column;
+      font: 400 11.5px/1.3 var(--sans); color: var(--ink-soft);
+    }
     .icon-btn {
       width: 26px; height: 26px; flex: none;
       border-radius: 9999px; border: 1px solid var(--line);
@@ -109,22 +150,23 @@
       transition: color 120ms, border-color 120ms, background 120ms;
     }
     .icon-btn:hover { color: var(--ink); border-color: var(--line-strong); background: var(--surface-hover); }
-    .l-actions { display: flex; gap: 8px; }
+    .l-actions { width: 100%; margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
     .btn {
-      height: 36px; border-radius: 9999px;
-      font: 600 12.5px/1 var(--sans); letter-spacing: -0.01em;
+      width: 100%; border-radius: 9999px; padding: 0 16px;
+      font: 600 13.5px/1 var(--sans); letter-spacing: -0.01em;
       cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-      text-decoration: none; white-space: nowrap; padding: 0 14px;
+      text-decoration: none; white-space: nowrap;
       transition: transform 120ms var(--ease), background 140ms, border-color 140ms, color 140ms;
     }
     .btn:active { transform: scale(0.97); }
     .btn[disabled] { opacity: .55; cursor: default; }
-    .btn-primary { flex: 1; background: var(--accent); color: var(--ground); border: 0; font-weight: 600; }
+    .btn-primary { height: 42px; background: var(--accent); color: var(--ground); border: 0; font-weight: 600; }
     .btn-primary:not([disabled]):hover { background: #e8e8ea; }
-    .btn-secondary {
-      background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); font-weight: 500;
+    .btn-ghost {
+      height: 36px; background: transparent; color: var(--ink-soft);
+      border: 1px solid transparent; font-weight: 500; font-size: 12.5px;
     }
-    .btn-secondary:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.05); color: var(--ink); }
 
     /* ---------- Gallery overlay ---------- */
     .overlay {
@@ -139,7 +181,7 @@
     }
     .ov-title-wrap { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
     .ov-title { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ov-sub { font-family: var(--mono); font-size: 10.5px; color: var(--ink-muted); white-space: nowrap; }
+    .ov-sub { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--ink-muted); white-space: nowrap; }
     .ov-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .density-group {
       display: inline-flex; align-items: center; padding: 2px;
@@ -147,7 +189,7 @@
     }
     .density-btn {
       border: 0; background: transparent; color: var(--ink-soft);
-      font: 500 10.5px/1 var(--mono); padding: 4px 8px; border-radius: 9999px;
+      font: 500 10.5px/1 var(--sans); padding: 4px 8px; border-radius: 9999px;
       cursor: pointer; transition: background 120ms, color 120ms;
     }
     .density-btn:hover { color: var(--ink); }
@@ -160,17 +202,44 @@
       transition: border-color 120ms, background 120ms;
     }
     .ghost:hover { border-color: var(--line-strong); background: var(--surface-hover); }
-    .ov-body { flex: 1; overflow: auto; padding: 14px; position: relative; scrollbar-color: #3f3f46 transparent; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
-    .grid.density-s { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
-    .grid.density-m { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
-    .grid.density-l { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 12px; }
-    .grid.is-web.density-s { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-    .grid.is-web.density-m { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
-    .grid.is-web.density-l { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
+    .ov-body { flex: 1; overflow: auto; padding: 14px 28px 40px; position: relative; scrollbar-color: #3f3f46 transparent; }
+    .ov-hero {
+      text-align: center; padding: 28px 16px 26px;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    .ov-hero[hidden] { display: none; }
+    .ov-hero h2 { margin: 0; font: 600 24px/30px var(--sans); letter-spacing: -0.025em; color: var(--ink); }
+    .ov-hero p { margin: 0; font: 400 13px/18px var(--sans); letter-spacing: -0.01em; color: var(--ink-soft); }
+    .ov-hero p b { color: var(--ink); font-weight: 600; }
+    .ov-hero-pill {
+      margin-top: 4px; height: 30px; padding: 0 14px; border-radius: 9999px;
+      background: var(--accent); color: var(--ground);
+      font: 600 12px/30px var(--sans); letter-spacing: -0.01em;
+    }
+    .grid {
+      max-width: 1560px; margin: 0 auto;
+      display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 18px;
+    }
+    .grid.density-s { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 12px; }
+    .grid.density-m { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 18px; }
+    .grid.density-l { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 22px; }
+    .grid.is-web.density-s { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .grid.is-web.density-m { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid.is-web.density-l { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (max-width: 1320px) {
+      .grid, .grid.density-m { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      .grid.density-s { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+      .grid.density-l { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (max-width: 900px) {
+      .grid, .grid.density-m { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid.density-s { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .grid.density-l { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid.is-web.density-s, .grid.is-web.density-m { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .card {
-      position: relative; aspect-ratio: 1179 / 2556; border-radius: 10px;
-      border: 1px solid var(--line); background: var(--surface);
+      position: relative; aspect-ratio: 1179 / 2556; border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.12); background: var(--surface);
       overflow: hidden; cursor: pointer; padding: 0; width: 100%;
       transition: transform 150ms var(--ease), border-color 150ms var(--ease);
       text-align: left; content-visibility: auto; contain-intrinsic-size: auto 430px;
@@ -198,10 +267,10 @@
     }
     .card .ph.hide { display: none; }
     .card .num {
-      position: absolute; top: 5px; left: 5px; z-index: 2;
-      padding: 2px 5px; border-radius: 5px;
-      background: rgba(10, 10, 10, .8); border: 1px solid rgba(255, 255, 255, .14);
-      font: 500 9px/1.15 var(--mono); font-variant-numeric: tabular-nums; color: #fff;
+      position: absolute; top: 8px; left: 8px; z-index: 2;
+      padding: 2px 6px; border-radius: 6px;
+      background: rgba(10, 10, 10, .82); border: 1px solid rgba(255, 255, 255, .14);
+      font: 500 10px/1.15 var(--sans); font-variant-numeric: tabular-nums; color: #fff;
       opacity: 0; transition: opacity 140ms var(--ease);
       pointer-events: none;
     }
@@ -317,6 +386,7 @@
 
     @media (prefers-reduced-motion: reduce) {
       .fab, .btn, .ghost, .nav, .card, .launcher, .icon-btn { transition: none; }
+      .modal { animation: none; }
       .card .ph { animation: none; background: #1c1c1e; }
       .spin { animation: none; }
       .overlay.open, .lb.open { animation: none; }
@@ -356,7 +426,7 @@
   const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   const DL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 
-  let host, root, fab, fabCount, launcher, lSub, unlockBtn, fullBtn, overlay, ovTitle, ovSub, ovBody, ovStatus, gridEl, lb;
+  let host, root, fab, fabCount, launcher, lIcon, lTitle, lPill, lSub, lStatNum, lStatMeta, unlockBtn, dismissBtn, overlay, ovTitle, ovSub, ovHero, ovHeroTitle, ovHeroSub, ovBody, ovStatus, gridEl, lb;
   let lbApp, lbCnt, lbCopy, lbSave, lbDl, lbPrev, lbNext, lbFrame;
   let inlineHost, inlineRoot, inTitle, inSub, inStatus, inGrid;
 
@@ -377,23 +447,35 @@
     root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <style>${CSS}</style>
-      <button class="fab is-hidden" type="button" aria-label="Open Open-Mobbins Focus Gallery">
+      <button class="fab is-hidden" type="button" aria-label="Open Mobbin Unlocker Focus Gallery">
         ${LOCK_SVG}
         <span>Focus gallery</span>
         <span class="count mono" hidden></span>
       </button>
 
-      <section class="launcher is-hidden" role="dialog" aria-label="Open-Mobbins">
-        <div class="l-hdr">
-          <div>
-            <div class="l-title">Open-Mobbins</div>
-            <div class="l-sub">Loading screens…</div>
+      <section class="launcher is-hidden" role="dialog" aria-modal="true" aria-label="Mobbin Unlocker">
+        <div class="modal">
+          <div class="l-hdr-row">
+            <div class="l-icon" aria-hidden="true">M</div>
+            <div class="l-title-wrap">
+              <div class="l-title-line">
+                <div class="l-title">Mobbin Unlocker</div>
+                <span class="l-pill" hidden></span>
+              </div>
+              <div class="l-sub">Loading screens…</div>
+            </div>
           </div>
-          <button type="button" class="icon-btn l-close" aria-label="Close">×</button>
-        </div>
-        <div class="l-actions">
-          <button type="button" class="btn btn-primary l-unlock">Open Focus Gallery</button>
-          <a class="btn btn-secondary l-full" href="#" role="button">Full-res ↗</a>
+          <div class="l-stat-row">
+            <span class="l-stat-num">…</span>
+            <div class="l-stat-meta">
+              <span>screens unlocked</span>
+              <span>full-res 1920w</span>
+            </div>
+          </div>
+          <div class="l-actions">
+            <button type="button" class="btn btn-primary l-unlock">Unlock all screens</button>
+            <button type="button" class="btn btn-ghost l-dismiss">Not now</button>
+          </div>
         </div>
       </section>
 
@@ -401,7 +483,7 @@
         <div class="ov-hdr">
           <div class="ov-title-wrap">
             <span class="ov-title"></span>
-            <span class="ov-sub mono"></span>
+            <span class="ov-sub"></span>
           </div>
           <div class="ov-acts">
             <div class="density-group" role="group" aria-label="Grid density">
@@ -414,6 +496,11 @@
           </div>
         </div>
         <div class="ov-body">
+          <div class="ov-hero" hidden>
+            <h2 class="ov-hero-title"></h2>
+            <p class="ov-hero-sub"></p>
+            <span class="ov-hero-pill">Unlocked ✓</span>
+          </div>
           <div class="ov-status"></div>
           <div class="grid density-m"></div>
         </div>
@@ -445,12 +532,20 @@
     fab = root.querySelector('.fab');
     fabCount = root.querySelector('.fab .count');
     launcher = root.querySelector('.launcher');
+    lIcon = root.querySelector('.l-icon');
+    lTitle = root.querySelector('.l-title');
+    lPill = root.querySelector('.l-pill');
     lSub = root.querySelector('.l-sub');
+    lStatNum = root.querySelector('.l-stat-num');
+    lStatMeta = root.querySelector('.l-stat-meta');
     unlockBtn = root.querySelector('.l-unlock');
-    fullBtn = root.querySelector('.l-full');
+    dismissBtn = root.querySelector('.l-dismiss');
     overlay = root.querySelector('.overlay');
     ovTitle = root.querySelector('.ov-title');
     ovSub = root.querySelector('.ov-sub');
+    ovHero = root.querySelector('.ov-hero');
+    ovHeroTitle = root.querySelector('.ov-hero-title');
+    ovHeroSub = root.querySelector('.ov-hero-sub');
     ovBody = root.querySelector('.ov-body');
     ovStatus = root.querySelector('.ov-status');
     gridEl = root.querySelector('.grid');
@@ -467,14 +562,21 @@
     fab.addEventListener('click', () => {
       openOverlay();
     });
-    root.querySelector('.l-close').addEventListener('click', () => {
+    dismissBtn.addEventListener('click', () => {
       state.launcherHidden = true;
       updateChrome();
+      syncKeys();
     });
-    unlockBtn.addEventListener('click', openOverlay);
-    fullBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      openFullResShortcut();
+    launcher.addEventListener('click', (e) => {
+      if (e.target === launcher) {
+        state.launcherHidden = true;
+        updateChrome();
+        syncKeys();
+      }
+    });
+    unlockBtn.addEventListener('click', () => {
+      state.launcherHidden = true;
+      openOverlay();
     });
     root.querySelector('.ov-close').addEventListener('click', closeOverlay);
     root.querySelector('.ov-reload').addEventListener('click', () => ensureAppData(true).then(() => {
@@ -512,14 +614,14 @@
     if (!main) return null;
     if (!inlineHost) {
       inlineHost = document.createElement('div');
-      inlineHost.id = 'open-mobbins-inline-host';
+      inlineHost.id = 'mobbin-unlocker-inline-host';
       inlineRoot = inlineHost.attachShadow({ mode: 'open' });
       inlineRoot.innerHTML = `
         <style>${CSS}</style>
-        <section class="inline-wrap" aria-label="Open-Mobbins Inline Gallery">
+        <section class="inline-wrap" aria-label="Mobbin Unlocker Inline Gallery">
           <div class="inline-hdr">
             <div class="ov-title-wrap">
-              <span class="inline-brand">Open-Mobbins <span class="inline-badge">INLINE</span></span>
+              <span class="inline-brand">Mobbin Unlocker <span class="inline-badge">INLINE</span></span>
               <span class="ov-title"></span>
               <span class="ov-sub mono"></span>
             </div>
@@ -553,7 +655,7 @@
       });
     }
     if (!inlineHost.isConnected || !main.contains(inlineHost)) {
-      const paywall = main.querySelector('[data-open-mobbins-paywall]');
+      const paywall = main.querySelector('[data-mobbin-unlocker-paywall]');
       if (paywall && paywall.parentElement) {
         paywall.parentElement.insertBefore(inlineHost, paywall);
       } else {
@@ -828,6 +930,41 @@
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  function scrapeAppMeta() {
+    if (!state.route) return;
+    const scope = document.querySelector('main');
+    if (!scope) return;
+    const hostEl = document.getElementById('mobbin-unlocker-host');
+    const inlineEl = document.getElementById('mobbin-unlocker-inline-host');
+
+    const h1 = scope.querySelector('h1');
+    if (h1 && !state.appTagline) {
+      const container = h1.closest('header, section, div') || h1.parentElement;
+      if (container && !(hostEl && hostEl.contains(container)) && !(inlineEl && inlineEl.contains(container))) {
+        const p = Array.from(container.querySelectorAll('p, span, div')).find((el) => {
+          if (el === h1 || el.contains(h1) || el.children.length) return false;
+          const t = (el.textContent || '').trim();
+          return t.length >= 4 && t.length <= 120 && t !== h1.textContent.trim();
+        });
+        if (p) state.appTagline = p.textContent.trim();
+      }
+    }
+
+    if (!state.appIcon) {
+      const imgs = scope.querySelectorAll('img');
+      for (const img of imgs) {
+        if ((hostEl && hostEl.contains(img)) || (inlineEl && inlineEl.contains(img))) continue;
+        const src = img.currentSrc || img.src || '';
+        if (!src || src.startsWith('data:')) continue;
+        const rect = img.getBoundingClientRect();
+        if (rect.width >= 24 && rect.width <= 120 && Math.abs(rect.width - rect.height) <= 12) {
+          state.appIcon = src;
+          break;
+        }
+      }
+    }
+  }
+
   function updateChrome() {
     if (!root) return;
     const route = state.route;
@@ -836,33 +973,63 @@
       launcher.classList.add('is-hidden');
       return;
     }
-    if (state.launcherHidden) {
+    scrapeAppMeta();
+    const showPopup = !state.launcherHidden && !state.overlayOpen && state.lightboxIndex == null;
+    if (showPopup) {
+      launcher.classList.remove('is-hidden');
+      fab.classList.add('is-hidden');
+    } else {
       launcher.classList.add('is-hidden');
       fab.classList.remove('is-hidden');
+    }
+
+    const name = state.appName || route.pretty || 'App';
+    lTitle.textContent = name;
+    if (state.platform) {
+      lPill.textContent = state.platform.toUpperCase();
+      lPill.hidden = false;
     } else {
-      fab.classList.add('is-hidden');
-      launcher.classList.remove('is-hidden');
+      lPill.hidden = true;
+    }
+
+    if (state.appIcon) {
+      if (!lIcon.dataset.src || lIcon.dataset.src !== state.appIcon) {
+        lIcon.dataset.src = state.appIcon;
+        lIcon.innerHTML = '';
+        const img = new Image();
+        img.alt = name;
+        img.src = state.appIcon;
+        img.onerror = () => {
+          lIcon.textContent = name.charAt(0).toUpperCase();
+        };
+        lIcon.appendChild(img);
+      }
+    } else {
+      lIcon.removeAttribute('data-src');
+      lIcon.textContent = name.charAt(0).toUpperCase();
     }
 
     if (state.screens.length) {
       fabCount.textContent = String(state.screens.length);
       fabCount.hidden = false;
+      lStatNum.textContent = `+${state.screens.length}`;
     } else {
       fabCount.hidden = true;
+      lStatNum.textContent = state.appLoading ? '…' : '0';
     }
 
     lSub.classList.toggle('error', !!state.appError);
-    if (state.appLoading) {
-      lSub.textContent = 'Loading screens…';
-    } else if (state.appError) {
+    if (state.appError) {
       lSub.textContent = 'Couldn’t load — click Unlock to retry';
+    } else if (state.appTagline) {
+      lSub.textContent = state.appTagline;
+    } else if (state.appLoading) {
+      lSub.textContent = 'Loading screens…';
     } else {
-      const bits = [`${state.screens.length} screens`];
-      if (state.platform) bits.push(state.platform.toUpperCase());
-      lSub.textContent = bits.join(' · ');
+      lSub.textContent = 'Ready in full resolution';
     }
     unlockBtn.disabled = state.appLoading;
-    unlockBtn.textContent = state.appLoading ? 'Loading…' : 'Open Focus Gallery';
+    unlockBtn.textContent = state.appLoading ? 'Loading…' : 'Unlock all screens';
   }
 
   async function ensureAppData(force) {
@@ -913,13 +1080,12 @@
     el.innerHTML = html;
   }
 
-  function renderGalleryView(titleEl, subEl, statusEl, targetGrid, scrollRoot, observerKey, retryFn) {
+  function renderGalleryView(titleEl, subEl, statusEl, targetGrid, scrollRoot, observerKey, retryFn, heroEl) {
     const name = state.appName || (state.route && state.route.pretty) || 'App';
     titleEl.textContent = name;
     const bits = [];
     if (state.screens.length) bits.push(`${state.screens.length} screens`);
     if (state.platform) bits.push(state.platform.toUpperCase());
-    bits.push('lazy 360w');
     subEl.textContent = bits.join(' · ');
 
     targetGrid.classList.toggle('is-web', isWebPlatform());
@@ -927,11 +1093,13 @@
     targetGrid.classList.add(`density-${state.gridDensity}`);
 
     if (state.appLoading) {
+      if (heroEl) heroEl.hidden = true;
       targetGrid.innerHTML = '';
       setStatusInto(statusEl, '<div class="center"><div class="spin"></div><div>Loading screens…</div></div>');
       return;
     }
     if (state.appError) {
+      if (heroEl) heroEl.hidden = true;
       targetGrid.innerHTML = '';
       const msg = String((state.appError && state.appError.message) || state.appError);
       setStatusInto(
@@ -947,9 +1115,15 @@
       return;
     }
     if (!state.screens.length) {
+      if (heroEl) heroEl.hidden = true;
       targetGrid.innerHTML = '';
       setStatusInto(statusEl, '<div class="center"><div class="zero">0</div><div>No screens found</div></div>');
       return;
+    }
+    if (heroEl) {
+      heroEl.hidden = false;
+      ovHeroTitle.textContent = `All ${state.screens.length} screens unlocked.`;
+      ovHeroSub.innerHTML = `Browse every <b>${escapeHtml(name)}</b> screen in full resolution — click any screen to inspect.`;
     }
     setStatusInto(statusEl, '');
     renderGridInto(targetGrid, scrollRoot, observerKey);
@@ -976,7 +1150,7 @@
   function renderOverlay() {
     if (!state.overlayOpen) return;
     renderGalleryView(ovTitle, ovSub, ovStatus, gridEl, ovBody, 'observer', () =>
-      ensureAppData(true).then(renderOverlay)
+      ensureAppData(true).then(renderOverlay), ovHero
     );
     startPrefetch();
   }
@@ -986,6 +1160,7 @@
     state.overlayOpen = true;
     state.lastFocus = document.activeElement;
     overlay.classList.add('open');
+    updateChrome();
     renderOverlay();
     syncKeys();
     if (!state.screens.length && !state.appError) {
@@ -1000,6 +1175,7 @@
     state.queue = state.queue.filter((item) => item.priority > 0);
     overlay.classList.remove('open');
     if (state.observer) state.observer.disconnect();
+    updateChrome();
     syncKeys();
     if (state.lastFocus && state.lastFocus.isConnected && state.lastFocus.focus) state.lastFocus.focus();
   }
@@ -1309,7 +1485,8 @@
   }
 
   function syncKeys() {
-    const need = state.lightboxIndex != null || state.overlayOpen;
+    const popupOpen = !!state.route && !state.launcherHidden && !state.overlayOpen;
+    const need = state.lightboxIndex != null || state.overlayOpen || popupOpen;
     if (need && !state.keyHandler) {
       state.keyHandler = (e) => {
         if (state.lightboxIndex != null) {
@@ -1321,6 +1498,13 @@
         if (state.overlayOpen && e.key === 'Escape') {
           e.preventDefault();
           closeOverlay();
+          return;
+        }
+        if (!state.launcherHidden && e.key === 'Escape') {
+          e.preventDefault();
+          state.launcherHidden = true;
+          updateChrome();
+          syncKeys();
         }
       };
       window.addEventListener('keydown', state.keyHandler, true);
@@ -1346,7 +1530,7 @@
         font-weight: 700 !important;
         letter-spacing: 0.03em !important;
       }
-      [data-open-mobbins-paywall] {
+      [data-mobbin-unlocker-paywall] {
         display: none !important;
       }
     `;
@@ -1357,7 +1541,7 @@
     if (!state.route) return;
     ensurePageStyle();
     const host = document.getElementById('mobbin-unlocker-host');
-    const inline = document.getElementById('open-mobbins-inline-host');
+    const inline = document.getElementById('mobbin-unlocker-inline-host');
     const scope = document.querySelector('main') || document.body;
     if (!scope) return;
 
@@ -1370,12 +1554,12 @@
       if (value.includes('Upgrade for full access to')) {
         textNode.nodeValue = value.replace(
           'Upgrade for full access to',
-          'All screens unlocked by Open-Mobbins —'
+          'All screens unlocked by Mobbin Unlocker —'
         );
         const parentEl = textNode.parentElement;
         const paywallBox = parentEl && parentEl.closest('section, div[class]');
         if (paywallBox && paywallBox !== scope && !paywallBox.contains(scope)) {
-          paywallBox.dataset.openMobbinsPaywall = '1';
+          paywallBox.dataset.mobbinUnlockerPaywall = '1';
         }
       }
       if (textNode.nodeValue.includes('other apps and sites')) {
@@ -1390,7 +1574,7 @@
       const text = (el.textContent || '').trim();
       if (text === 'PRO') {
         el.textContent = 'UNLOCKED';
-        el.title = 'Unlocked by Open-Mobbins';
+        el.title = 'Unlocked by Mobbin Unlocker';
         el.dataset.mobbinUnlockerBadge = '1';
         el.style.setProperty('background', '#f4f4f5', 'important');
         el.style.setProperty('color', '#0a0a0a', 'important');
@@ -1398,11 +1582,12 @@
         el.style.setProperty('font-weight', '700', 'important');
       } else if (text === 'Get Pro') {
         el.textContent = 'Unlocked ✓';
-        el.title = 'Unlocked by Open-Mobbins';
+        el.title = 'Unlocked by Mobbin Unlocker';
       }
     }
 
     ensureInlineUi();
+    if (!state.appIcon || !state.appTagline) updateChrome();
   }
 
   function scheduleDecorate() {
@@ -1432,6 +1617,8 @@
     state.route = route;
     if (!route) {
       state.appName = '';
+      state.appTagline = '';
+      state.appIcon = '';
       state.platform = '';
       state.screens = [];
       state.screenMeta.clear();
@@ -1440,15 +1627,19 @@
       state.appLoadedKey = null;
       state.appError = null;
       updateChrome();
+      syncKeys();
       renderInline();
       if (state.overlayOpen) closeOverlay();
       closeLightbox();
       return;
     }
     updateChrome();
+    syncKeys();
     scheduleDecorate();
     if (changed) {
       state.appName = route.pretty;
+      state.appTagline = '';
+      state.appIcon = '';
       state.platform = '';
       state.screens = [];
       state.screenMeta.clear();
@@ -1458,11 +1649,12 @@
       state.appLoadedKey = null;
       state.appError = null;
       state.loadedCount = 0;
-      state.launcherHidden = true;
+      state.launcherHidden = false;
       closeLightbox();
       renderInline();
       if (state.overlayOpen) renderOverlay();
       updateChrome();
+      syncKeys();
       ensureAppData();
     }
   }
