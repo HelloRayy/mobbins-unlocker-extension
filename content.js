@@ -88,8 +88,7 @@
     .launcher {
       position: fixed; inset: 0; z-index: 2147483646;
       display: grid; place-items: center; padding: 20px;
-      background: rgba(5, 5, 5, 0.72);
-      backdrop-filter: blur(6px);
+      background: rgba(5, 5, 5, 0.84);
     }
     .launcher.is-hidden { display: none; }
     .modal {
@@ -566,12 +565,14 @@
       state.launcherHidden = true;
       updateChrome();
       syncKeys();
+      renderInline();
     });
     launcher.addEventListener('click', (e) => {
       if (e.target === launcher) {
         state.launcherHidden = true;
         updateChrome();
         syncKeys();
+        renderInline();
       }
     });
     unlockBtn.addEventListener('click', () => {
@@ -973,7 +974,7 @@
       launcher.classList.add('is-hidden');
       return;
     }
-    scrapeAppMeta();
+    if (!state.appIcon || !state.appTagline) scrapeAppMeta();
     const showPopup = !state.launcherHidden && !state.overlayOpen && state.lightboxIndex == null;
     if (showPopup) {
       launcher.classList.remove('is-hidden');
@@ -1040,7 +1041,7 @@
     state.appLoading = true;
     state.appError = null;
     updateChrome();
-    renderInline();
+    if (state.launcherHidden) renderInline();
     try {
       let rscArr = null;
       try {
@@ -1130,12 +1131,12 @@
   }
 
   function renderInline() {
-    if (!state.route) {
+    if (!state.route || (!state.launcherHidden && !state.overlayOpen)) {
       if (state.inlineObserver) {
         state.inlineObserver.disconnect();
         state.inlineObserver = null;
       }
-      if (inlineHost && inlineHost.isConnected) inlineHost.remove();
+      if (!state.route && inlineHost && inlineHost.isConnected) inlineHost.remove();
       return;
     }
     if (!ensureInlineUi()) return;
@@ -1505,6 +1506,7 @@
           state.launcherHidden = true;
           updateChrome();
           syncKeys();
+          renderInline();
         }
       };
       window.addEventListener('keydown', state.keyHandler, true);
@@ -1538,11 +1540,11 @@
   }
 
   function decoratePage() {
-    if (!state.route) return;
+    if (!state.route || state.overlayOpen || state.lightboxIndex != null) return;
     ensurePageStyle();
     const host = document.getElementById('mobbin-unlocker-host');
     const inline = document.getElementById('mobbin-unlocker-inline-host');
-    const scope = document.querySelector('main') || document.body;
+    const scope = document.querySelector('main');
     if (!scope) return;
 
     const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
@@ -1567,7 +1569,7 @@
       }
     }
 
-    const nodes = scope.querySelectorAll('span, button, a, p, div');
+    const nodes = scope.querySelectorAll('span, button, a');
     for (const el of nodes) {
       if ((host && host.contains(el)) || (inline && inline.contains(el))) continue;
       if (el.children.length) continue;
@@ -1586,27 +1588,26 @@
       }
     }
 
-    ensureInlineUi();
+    if (state.launcherHidden) ensureInlineUi();
     if (!state.appIcon || !state.appTagline) updateChrome();
   }
 
   function scheduleDecorate() {
-    if (decorateTimer) return;
-    const run = () => {
+    if (decorateTimer || !state.route) return;
+    decorateTimer = setTimeout(() => {
       decorateTimer = null;
-      decoratePage();
-    };
-    if (typeof requestIdleCallback === 'function') {
-      decorateTimer = requestIdleCallback(run, { timeout: 500 });
-    } else {
-      decorateTimer = setTimeout(run, 120);
-    }
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(() => decoratePage(), { timeout: 600 });
+      } else {
+        decoratePage();
+      }
+    }, 350);
   }
 
   function startPageObserver() {
     if (pageObserver || !document.body) return;
     pageObserver = new MutationObserver(() => scheduleDecorate());
-    pageObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+    pageObserver.observe(document.body, { childList: true, subtree: true });
   }
 
   function syncRoute() {
