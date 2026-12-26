@@ -16,6 +16,10 @@
     platform: '',
     screens: [],
     screenMeta: new Map(),
+    screenTags: new Map(),
+    selected: new Set(),
+    selectMode: false,
+    lastSelectedIdx: null,
     cache: new Map(),
     inflight: new Map(),
     appLoading: false,
@@ -201,6 +205,8 @@
       transition: border-color 120ms, background 120ms;
     }
     .ghost:hover { border-color: var(--line-strong); background: var(--surface-hover); }
+    .ghost.active { background: var(--accent); color: var(--ground); border-color: var(--accent); font-weight: 600; }
+    .ghost[hidden] { display: none; }
     .ov-body {
       flex: 1; overflow: auto; padding: 14px 28px 40px; position: relative;
       scrollbar-color: #3f3f46 transparent; overscroll-behavior: contain; overflow-anchor: none;
@@ -288,6 +294,19 @@
       pointer-events: none;
     }
     .card:hover .num, .card:focus-visible .num { opacity: 1; }
+    .card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+    .card-check {
+      position: absolute; top: 8px; right: 8px; z-index: 4;
+      width: 22px; height: 22px; border-radius: 9999px;
+      border: 1.5px solid rgba(255, 255, 255, .45);
+      background: rgba(10, 10, 10, .75); color: transparent;
+      display: grid; place-items: center; pointer-events: none;
+      opacity: 0; transition: opacity 140ms var(--ease), background 120ms, border-color 120ms;
+    }
+    .grid.is-selecting .card-check, .card.is-selected .card-check { opacity: 1; }
+    .card.is-selected .card-check { background: var(--accent); border-color: var(--accent); color: var(--ground); }
+    .card-check svg { width: 12px; height: 12px; }
+    .grid.is-selecting .card-acts { display: none; }
     .card-acts {
       position: absolute; top: 5px; right: 5px; z-index: 3;
       display: flex; align-items: center; gap: 4px;
@@ -561,6 +580,8 @@
               <button type="button" class="density-btn active" data-density="m">M</button>
               <button type="button" class="density-btn" data-density="l">L</button>
             </div>
+            <button type="button" class="ghost ov-select">Select</button>
+            <button type="button" class="ghost ov-clear" hidden>Clear</button>
             <button type="button" class="ghost ov-zip">Export .zip</button>
             <button type="button" class="ghost ov-reload">Reload</button>
             <button type="button" class="icon-btn ov-close" aria-label="Close">×</button>
@@ -658,6 +679,10 @@
       openOverlay();
     });
     root.querySelector('.ov-close').addEventListener('click', closeOverlay);
+    const ovSelectBtn = root.querySelector('.ov-select');
+    const ovClearBtn = root.querySelector('.ov-clear');
+    ovSelectBtn.addEventListener('click', toggleSelectMode);
+    ovClearBtn.addEventListener('click', clearSelection);
     const ovZipBtn = root.querySelector('.ov-zip');
     ovZipBtn.addEventListener('click', () => exportAllZip(ovZipBtn));
     const ovReloadBtn = root.querySelector('.ov-reload');
@@ -716,6 +741,8 @@
                 <button type="button" class="density-btn active" data-density="m">M</button>
                 <button type="button" class="density-btn" data-density="l">L</button>
               </div>
+              <button type="button" class="ghost in-select">Select</button>
+              <button type="button" class="ghost in-clear" hidden>Clear</button>
               <button type="button" class="ghost in-zip">Export .zip</button>
               <button type="button" class="ghost in-reload">Reload</button>
               <button type="button" class="ghost in-expand">Focus Gallery ↗</button>
@@ -731,6 +758,10 @@
       inSub = inlineRoot.querySelector('.ov-sub');
       inStatus = inlineRoot.querySelector('.ov-status');
       inGrid = inlineRoot.querySelector('.grid');
+      const inSelectBtn = inlineRoot.querySelector('.in-select');
+      const inClearBtn = inlineRoot.querySelector('.in-clear');
+      inSelectBtn.addEventListener('click', toggleSelectMode);
+      inClearBtn.addEventListener('click', clearSelection);
       const inZipBtn = inlineRoot.querySelector('.in-zip');
       inZipBtn.addEventListener('click', () => exportAllZip(inZipBtn));
       const inReloadBtn = inlineRoot.querySelector('.in-reload');
@@ -886,13 +917,34 @@
     return null;
   }
 
+  function extractScreenTags(obj) {
+    if (!obj || typeof obj !== 'object') return [];
+    const out = [];
+    const add = (v) => {
+      if (!v) return;
+      if (typeof v === 'string' && v.trim()) out.push(v.trim());
+      else if (typeof v === 'object') {
+        const label = v.name || v.title || v.label || v.patternName || v.elementName;
+        if (typeof label === 'string' && label.trim()) out.push(label.trim());
+      }
+    };
+    [obj.screenPatterns, obj.uiElements, obj.tags, obj.patterns, obj.elements].forEach((arr) => {
+      if (Array.isArray(arr)) arr.forEach(add);
+    });
+    add(obj.flowName || obj.title || obj.label || obj.pagePattern);
+    return Array.from(new Set(out));
+  }
+
   function applyRscScreens(route, arr) {
     const first = arr[0];
     state.appName = first.appName || route.pretty || 'App';
     state.platform = first.platform || '';
     state.screens = arr.map((s) => s.id);
     state.screenMeta.clear();
+    state.screenTags.clear();
     for (const s of arr) {
+      const tags = extractScreenTags(s);
+      if (tags.length) state.screenTags.set(s.id, tags);
       const sources = s.screenCdnImgSources || {};
       if (!s.restricted) {
         const thumb = pickUrl(sources, 'thumb');
@@ -971,6 +1023,8 @@
     if (state.inflight.has(screenId)) return state.inflight.get(screenId);
     const promise = api('/api/screen/fetch-screen-info', { screenId })
       .then((value) => {
+        const tags = extractScreenTags(value);
+        if (tags.length) state.screenTags.set(screenId, tags);
         const sources = value && value.screenCdnImgSources;
         const info = {
           id: screenId,
@@ -1298,6 +1352,43 @@
     if (state.lastFocus && state.lastFocus.isConnected && state.lastFocus.focus) state.lastFocus.focus();
   }
 
+  function toggleSelectMode() {
+    state.selectMode = !state.selectMode;
+    updateSelectionUi();
+  }
+
+  function clearSelection() {
+    state.selected.clear();
+    state.lastSelectedIdx = null;
+    updateSelectionUi();
+  }
+
+  function updateSelectionUi() {
+    const count = state.selected.size;
+    [root, inlineRoot].forEach((r) => {
+      if (!r) return;
+      const selBtn = r.querySelector('.ov-select, .in-select');
+      const clrBtn = r.querySelector('.ov-clear, .in-clear');
+      const zipBtn = r.querySelector('.ov-zip, .in-zip');
+      const grid = r.querySelector('.grid');
+      if (selBtn) {
+        selBtn.classList.toggle('active', state.selectMode);
+        selBtn.textContent = state.selectMode ? (count ? `Done (${count})` : 'Done') : 'Select';
+      }
+      if (clrBtn) clrBtn.hidden = count === 0;
+      if (zipBtn && zipBtn.dataset.busy !== '1') {
+        zipBtn.textContent = count > 0 ? `Export ${count} selected .zip` : 'Export .zip';
+      }
+      if (grid) {
+        grid.classList.toggle('is-selecting', state.selectMode);
+        grid.querySelectorAll('.card').forEach((card) => {
+          const sid = state.screens[Number(card.dataset.index)];
+          card.classList.toggle('is-selected', !!sid && state.selected.has(sid));
+        });
+      }
+    });
+  }
+
   function bindGridDelegation(targetGrid) {
     if (targetGrid.dataset.delegated === '1') return;
     targetGrid.dataset.delegated = '1';
@@ -1326,6 +1417,25 @@
         return;
       }
 
+      if (state.selectMode || e.metaKey || e.ctrlKey || e.shiftKey) {
+        if (e.shiftKey && state.lastSelectedIdx != null) {
+          const start = Math.min(state.lastSelectedIdx, idx);
+          const end = Math.max(state.lastSelectedIdx, idx);
+          for (let k = start; k <= end; k++) {
+            const id = state.screens[k];
+            if (id) state.selected.add(id);
+          }
+        } else if (state.selected.has(sid)) {
+          state.selected.delete(sid);
+        } else {
+          state.selected.add(sid);
+        }
+        state.lastSelectedIdx = idx;
+        if (!state.selectMode && state.selected.size > 0) state.selectMode = true;
+        updateSelectionUi();
+        return;
+      }
+
       if (card.dataset.ready === 'err') loadCard(card, idx);
       else openLightbox(idx);
     });
@@ -1347,17 +1457,19 @@
     targetGrid.innerHTML = '';
     const frag = document.createDocumentFragment();
     const cards = [];
+    targetGrid.classList.toggle('is-selecting', state.selectMode);
     state.screens.forEach((sid, idx) => {
       const card = document.createElement('div');
       card.setAttribute('role', 'button');
       card.tabIndex = 0;
-      card.className = 'card';
+      card.className = state.selected.has(sid) ? 'card is-selected' : 'card';
       card.dataset.index = String(idx);
       card.title = `Screen #${idx + 1}`;
       card.setAttribute('aria-label', `Screen ${idx + 1}`);
       card.innerHTML = `
         <div class="ph"></div>
         <span class="num">#${idx + 1}</span>
+        <span class="card-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
         <div class="card-acts">
           <button type="button" class="card-act act-copy" title="Copy image" aria-label="Copy image">${COPY_SVG}</button>
           <button type="button" class="card-act act-dl" title="Download image" aria-label="Download image">${DL_SVG}</button>
@@ -1478,18 +1590,25 @@
 
   async function exportAllZip(btn) {
     if (!state.screens.length) return;
-    await withBusyButton(btn, `Exporting 0 / ${state.screens.length}…`, async () => {
-      const total = state.screens.length;
+    const indices = state.selected.size > 0
+      ? state.screens.map((sid, i) => (state.selected.has(sid) ? i : -1)).filter((i) => i >= 0)
+      : state.screens.map((_, i) => i);
+    if (!indices.length) return;
+
+    await withBusyButton(btn, `Exporting 0 / ${indices.length}…`, async () => {
+      const total = indices.length;
       const slug = (state.appName || 'mobbin-screens').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'screens';
       const labelEl = btn.querySelector('span:last-child');
       const entries = new Array(total);
+      const manifestRows = new Array(total);
       let done = 0;
       let cursor = 0;
 
       const worker = async () => {
         while (cursor < total) {
-          const i = cursor++;
-          const sid = state.screens[i];
+          const pos = cursor++;
+          const screenIdx = indices[pos];
+          const sid = state.screens[screenIdx];
           try {
             const info = await runLimited(() => getScreenInfo(sid), 1);
             const url = info && (info.full || info.mid || info.thumb);
@@ -1499,7 +1618,13 @@
                 const blob = await res.blob();
                 const data = new Uint8Array(await blob.arrayBuffer());
                 const ext = extFromBlob(blob, url);
-                entries[i] = { name: `${slug}/${slug}-${pad3(i + 1)}.${ext}`, data };
+                const tags = state.screenTags.get(sid) || [];
+                const tagSlug = tags.length
+                  ? '-' + tags.slice(0, 2).join('-').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32)
+                  : '';
+                const filename = `${slug}-${pad3(screenIdx + 1)}${tagSlug}.${ext}`;
+                entries[pos] = { name: `${slug}/${filename}`, data };
+                manifestRows[pos] = `- \`${filename}\` (Screen #${screenIdx + 1}${tags.length ? ` · ${tags.join(', ')}` : ''})`;
               }
             }
           } catch (_) {}
@@ -1513,17 +1638,29 @@
 
       const valid = entries.filter(Boolean);
       if (!valid.length) return;
+      const mdLines = [
+        `# ${state.appName || slug} (${(state.platform || 'APP').toUpperCase()})`,
+        '',
+        `- Screens exported: ${valid.length}`,
+        `- Source: ${location.href}`,
+        '',
+        '## Screens',
+        ...manifestRows.filter(Boolean)
+      ].join('\n');
+      valid.unshift({ name: `${slug}/index.md`, data: new TextEncoder().encode(mdLines) });
+
       if (labelEl) labelEl.textContent = 'Zipping…';
       const zipBlob = buildZipBlob(valid);
       const objUrl = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = objUrl;
-      a.download = `${slug}-screens.zip`;
+      a.download = state.selected.size > 0 ? `${slug}-selected-${valid.length - 1}.zip` : `${slug}-screens.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(objUrl), 3000);
     });
+    updateSelectionUi();
   }
 
   async function copyImageToClipboard(url, btn) {
@@ -1979,6 +2116,10 @@
       state.platform = '';
       state.screens = [];
       state.screenMeta.clear();
+      state.screenTags.clear();
+      state.selected.clear();
+      state.selectMode = false;
+      state.lastSelectedIdx = null;
       state.inflight.clear();
       state.prefetchEpoch += 1;
       state.appLoadedKey = null;
@@ -2000,6 +2141,10 @@
       state.platform = '';
       state.screens = [];
       state.screenMeta.clear();
+      state.screenTags.clear();
+      state.selected.clear();
+      state.selectMode = false;
+      state.lastSelectedIdx = null;
       state.cache.clear();
       state.inflight.clear();
       state.prefetchEpoch += 1;
