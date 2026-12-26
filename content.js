@@ -381,7 +381,29 @@
       .lb-peek { display: none !important; }
       .lb-stage { justify-content: space-between; gap: 8px; }
     }
-    .lb-frame img.preview { filter: blur(1.5px); opacity: .85; }
+    .lb-frame img.preview { filter: blur(2px); opacity: .78; }
+    .lb-frame img.entering { opacity: 0; }
+    .lb-frame img.entering.loaded { opacity: 1; }
+    .lb-progress {
+      position: relative; height: 2px; width: 100%; flex: none;
+      background: transparent; overflow: hidden; opacity: 0;
+      transition: opacity 160ms var(--ease);
+    }
+    .lb.is-loading .lb-progress { opacity: 1; }
+    .lb-progress::after {
+      content: ''; position: absolute; inset: 0; width: 40%;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      animation: lbSlide 1.1s ease-in-out infinite;
+    }
+    .lb-skel {
+      height: min(78vh, 680px); aspect-ratio: 9 / 19.5; max-width: 100%;
+      border-radius: 14px; border: 1px solid var(--line);
+      background: linear-gradient(100deg, #141414 25%, #222225 50%, #141414 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.3s ease-in-out infinite;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .lb-skel.is-web { width: min(82vw, 680px); height: auto; aspect-ratio: 16 / 10; }
     .lb-loading { color: var(--ink-soft); font-size: 12px; padding: 50px 24px; }
     .nav {
       width: 32px; height: 32px; flex: none; border-radius: 9999px;
@@ -402,6 +424,7 @@
     }
 
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @keyframes lbSlide { from { transform: translateX(-120%); } to { transform: translateX(280%); } }
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
@@ -537,6 +560,7 @@
             <button type="button" class="icon-btn lb-close" aria-label="Close">×</button>
           </div>
         </div>
+        <div class="lb-progress" aria-hidden="true"></div>
         <div class="lb-stage">
           <button type="button" class="nav lb-prev" aria-label="Previous screen">‹</button>
           <button type="button" class="lb-peek lb-peek-prev" aria-label="Previous screen" hidden></button>
@@ -1434,7 +1458,7 @@
     if (state.lightboxIndex == null) return;
     state.lightboxIndex = null;
     state.currentLbUrl = null;
-    lb.classList.remove('open');
+    lb.classList.remove('open', 'is-loading');
     lbFrame.innerHTML = '';
     lbPeekPrev.innerHTML = '';
     lbPeekNext.innerHTML = '';
@@ -1493,6 +1517,22 @@
     }
   }
 
+  function prefetchLbNeighbors(idx) {
+    [idx + 1, idx + 2, idx - 1].forEach((nIdx) => {
+      if (nIdx < 0 || nIdx >= state.screens.length) return;
+      const sid = state.screens[nIdx];
+      runLimited(() => getScreenInfo(sid), 0)
+        .then((info) => {
+          const url = info && (info.full || info.mid);
+          if (url) {
+            const preload = new Image();
+            preload.src = url;
+          }
+        })
+        .catch(() => {});
+    });
+  }
+
   async function renderLightbox() {
     const idx = state.lightboxIndex;
     if (idx == null) return;
@@ -1504,6 +1544,7 @@
     lbDl.removeAttribute('href');
     lbPrev.disabled = idx === 0;
     lbNext.disabled = idx === total - 1;
+    lb.classList.add('is-loading');
     renderPeek(lbPeekPrev, idx - 1, idx);
     renderPeek(lbPeekNext, idx + 1, idx);
 
@@ -1513,7 +1554,7 @@
     if (previewUrl) {
       showLbImage(previewUrl, true);
     } else {
-      lbFrame.innerHTML = '<div class="lb-loading">Loading full-res…</div>';
+      lbFrame.innerHTML = `<div class="lb-skel${isWebPlatform() ? ' is-web' : ''}"><div class="spin"></div></div>`;
     }
 
     try {
@@ -1524,23 +1565,31 @@
       state.currentLbUrl = url;
       lbDl.href = url;
       if (previewUrl && previewUrl === url) {
+        lb.classList.remove('is-loading');
         showLbImage(url, false);
+        prefetchLbNeighbors(idx);
         return;
       }
       const full = new Image();
       full.alt = `Screen ${idx + 1}`;
+      full.className = 'entering';
       full.onload = () => {
         if (state.lightboxIndex !== idx) return;
+        lb.classList.remove('is-loading');
         lbFrame.innerHTML = '';
         lbFrame.appendChild(full);
+        requestAnimationFrame(() => full.classList.add('loaded'));
+        prefetchLbNeighbors(idx);
       };
       full.onerror = () => {
         if (state.lightboxIndex !== idx) return;
+        lb.classList.remove('is-loading');
         if (!previewUrl) lbFrame.innerHTML = '<div class="lb-loading">Failed to load image</div>';
       };
       full.src = url;
     } catch (err) {
       if (state.lightboxIndex !== idx) return;
+      lb.classList.remove('is-loading');
       if (!previewUrl) {
         lbFrame.innerHTML = `<div class="lb-loading">Failed to load: ${escapeHtml((err && err.message) || 'error')}</div>`;
       }
