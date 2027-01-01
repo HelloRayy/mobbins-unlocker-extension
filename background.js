@@ -1,6 +1,13 @@
 const BRIDGE_WS_URL = 'ws://127.0.0.1:41999';
 const KEEP_ALIVE_ALARM = 'mobbin-mcp-keepalive';
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const SCREEN_CACHE_TTL_MS = 30 * 60 * 1000;
+const APP_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CONCURRENCY = 4;
+
+const screenInfoCache = new Map();
+const screenInfoInflight = new Map();
+const appScreensCache = new Map();
 
 let ws = null;
 let reconnectTimer = null;
@@ -286,6 +293,62 @@ async function fetchImageBase64(url) {
   return { base64: btoa(binary), mimeType: contentType.split(';')[0].trim() };
 }
 
+async function mapWithConcurrency(items, limit, fn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await fn(items[idx], idx);
+    }
+  }
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
+async function getAppScreensCached(appId) {
+  const hit = appScreensCache.get(appId);
+  if (hit && Date.now() - hit.ts < APP_CACHE_TTL_MS) {
+    return hit.value;
+  }
+  const value = await mobbinApi('/api/app/fetch-app-versions-screens', { appId });
+  appScreensCache.set(appId, { ts: Date.now(), value });
+  return value;
+}
+
+async function getScreenInfoCached(screenId) {
+  const hit = screenInfoCache.get(screenId);
+  if (hit && Date.now() - hit.ts < SCREEN_CACHE_TTL_MS) {
+    return hit.data;
+  }
+  if (screenInfoInflight.has(screenId)) {
+    return screenInfoInflight.get(screenId);
+  }
+  const promise = mobbinApi('/api/screen/fetch-screen-info', { screenId })
+    .then((value) => {
+      const sources = value && value.screenCdnImgSources;
+      const data = {
+        screenId,
+        tags: extractScreenTags(value),
+        urls: {
+          thumb: pickUrl(sources, 'thumb'),
+          mid: pickUrl(sources, 'mid'),
+          full: pickUrl(sources, 'full')
+        }
+      };
+      screenInfoCache.set(screenId, { ts: Date.now(), data });
+      screenInfoInflight.delete(screenId);
+      return data;
+    })
+    .catch((err) => {
+      screenInfoInflight.delete(screenId);
+      throw err;
+    });
+  screenInfoInflight.set(screenId, promise);
+  return promise;
+}
+
 async function handleRpc(method, params) {
   switch (method) {
     case 'status': {
@@ -320,7 +383,7 @@ async function handleRpc(method, params) {
       const offset = Math.max(Number(params.offset) || 0, 0);
       const limit = Math.min(Math.max(Number(params.limit) || 50, 1), 200);
 
-      const value = await mobbinApi('/api/app/fetch-app-versions-screens', { appId });
+      const value = await getAppScreensCached(appId);
       const versions = (value && value.appVersions) || [];
       const version = (versionId && versions.find((v) => v.id === versionId)) || versions[0];
       if (!version) throw new Error('App version not found');
@@ -350,27 +413,20 @@ async function handleRpc(method, params) {
       if (!screenIds.length) throw new Error('screenIds array is required (max 10)');
       const includeImage = Boolean(params.includeImage);
       const resolution = params.resolution === 'full' ? 'full' : params.resolution === 'thumb' ? 'thumb' : 'mid';
+      const inlineLimit = 4;
 
-      const results = await Promise.all(
-        screenIds.map(async (screenId) => {
-          const value = await mobbinApi('/api/screen/fetch-screen-info', { screenId });
-          const sources = value && value.screenCdnImgSources;
-          const urls = {
-            thumb: pickUrl(sources, 'thumb'),
-            mid: pickUrl(sources, 'mid'),
-            full: pickUrl(sources, 'full')
-          };
-          const item = {
-            screenId,
-            tags: extractScreenTags(value),
-            urls
-          };
-          if (includeImage && urls[resolution]) {
-            item.image = await fetchImageBase64(urls[resolution]);
-          }
-          return item;
-        })
-      );
+      const results = await mapWithConcurrency(screenIds, MAX_CONCURRENCY, async (screenId, idx) => {
+        const info = await getScreenInfoCached(screenId);
+        const item = {
+          screenId: info.screenId,
+          tags: info.tags,
+          urls: info.urls
+        };
+        if (includeImage && idx < inlineLimit && info.urls[resolution]) {
+          item.image = await fetchImageBase64(info.urls[resolution]);
+        }
+        return item;
+      });
 
       return { count: results.length, screens: results };
     }

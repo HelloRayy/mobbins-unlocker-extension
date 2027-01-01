@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import http from 'node:http';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -179,7 +181,7 @@ const TOOLS = [
   {
     name: 'mobbin_get_screen_images',
     description:
-      'Unlock and fetch image URLs (360w/720w/1920w) and UI tags for up to 10 Mobbin screenIds. Set includeImage=true to return actual images for visual inspection.',
+      'Unlock and fetch image URLs (360w/720w/1920w) and UI tags for up to 10 Mobbin screenIds. Prefer saveToDir to save images locally without filling context, or set includeImage=true (max 4 inline images) for direct visual inspection.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -191,11 +193,15 @@ const TOOLS = [
         resolution: {
           type: 'string',
           enum: ['thumb', 'mid', 'full'],
-          description: 'Image resolution when includeImage=true: thumb (360w), mid (720w, default), or full (1920w)'
+          description: 'Image resolution for saveToDir or includeImage: thumb (360w), mid (720w, default), or full (1920w)'
         },
         includeImage: {
           type: 'boolean',
-          description: 'When true, fetches and returns the image bytes so vision-capable AI agents can see the screen directly'
+          description: 'When true, returns up to 4 inline base64 images so vision-capable AI agents can see them directly'
+        },
+        saveToDir: {
+          type: 'string',
+          description: 'Optional local directory path to download the unlocked images into (avoids context bloat)'
         }
       },
       required: ['screenIds'],
@@ -229,13 +235,51 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
       case 'mobbin_get_screen_images': {
         const result = await callBridge('get_screen_images', args);
+        const resolution = args.resolution === 'full' ? 'full' : args.resolution === 'thumb' ? 'thumb' : 'mid';
+        const saveToDir = typeof args.saveToDir === 'string' && args.saveToDir.trim() ? args.saveToDir.trim() : null;
+
+        if (saveToDir) {
+          await fs.mkdir(saveToDir, { recursive: true });
+          const downloadOne = async (s) => {
+            const url = s.urls && s.urls[resolution];
+            if (!url) return;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`Download failed for ${s.screenId}: HTTP ${res.status}`);
+            const ct = (res.headers.get('content-type') || '').toLowerCase();
+            const ext = ct.includes('webp') ? 'webp' : ct.includes('jpeg') || ct.includes('jpg') ? 'jpg' : 'png';
+            const filePath = path.join(saveToDir, `${s.screenId}.${ext}`);
+            const buf = Buffer.from(await res.arrayBuffer());
+            await fs.writeFile(filePath, buf);
+            s.savedPath = filePath;
+          };
+
+          const limit = 4;
+          let cursor = 0;
+          await Promise.all(
+            Array.from({ length: Math.min(limit, result.screens.length) }, async () => {
+              while (cursor < result.screens.length) {
+                const idx = cursor++;
+                await downloadOne(result.screens[idx]);
+              }
+            })
+          );
+        }
+
         const content = [];
         const metadata = result.screens.map((s) => ({
           screenId: s.screenId,
           tags: s.tags,
-          urls: s.urls
+          urls: s.urls,
+          ...(s.savedPath ? { savedPath: s.savedPath } : {})
         }));
-        content.push({ type: 'text', text: JSON.stringify({ count: result.count, screens: metadata }, null, 2) });
+        const note =
+          args.includeImage && result.screens.length > 4
+            ? 'Inline base64 images capped at 4 per call to protect context size; use saveToDir for larger batches.'
+            : undefined;
+        content.push({
+          type: 'text',
+          text: JSON.stringify({ count: result.count, ...(note ? { note } : {}), screens: metadata }, null, 2)
+        });
         for (const s of result.screens) {
           if (s.image && s.image.base64) {
             content.push({
