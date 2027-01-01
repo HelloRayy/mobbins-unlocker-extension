@@ -352,7 +352,7 @@ async function getScreenInfoCached(screenId) {
 async function handleRpc(method, params) {
   switch (method) {
     case 'status': {
-      const res = await fetch('https://mobbin.com/explore/mobile/apps', {
+      const res = await fetch('https://mobbin.com/browse/web', {
         credentials: 'include',
         redirect: 'manual'
       });
@@ -369,13 +369,25 @@ async function handleRpc(method, params) {
       const limit = Math.min(Math.max(Number(params.limit) || 10, 1), 30);
       if (!query) throw new Error('query is required');
 
-      const searchUrl = `https://mobbin.com/search/apps/${encodeURIComponent(platform)}?q=${encodeURIComponent(query)}`;
-      const res = await fetch(searchUrl, { credentials: 'include' });
-      if (!res.ok) throw new Error(`Search failed: HTTP ${res.status}`);
-      const html = await res.text();
-      const rsc = extractRscChunksFromHtml(html);
-      const apps = extractAppsFromRsc(rsc, limit);
-      return { query, platform, count: apps.length, apps };
+      const candidates = [
+        `https://mobbin.com/search?q=${encodeURIComponent(query)}&platform=${encodeURIComponent(platform)}`,
+        `https://mobbin.com/browse/${encodeURIComponent(platform)}?q=${encodeURIComponent(query)}`,
+        `https://mobbin.com/browse/${encodeURIComponent(platform)}`
+      ];
+
+      let lastStatus = 404;
+      for (const searchUrl of candidates) {
+        const res = await fetch(searchUrl, { credentials: 'include' });
+        lastStatus = res.status;
+        if (!res.ok) continue;
+        const html = await res.text();
+        const rsc = extractRscChunksFromHtml(html);
+        const apps = extractAppsFromRsc(rsc, limit);
+        if (apps.length) {
+          return { query, platform, source: searchUrl, count: apps.length, apps };
+        }
+      }
+      throw new Error(`Search failed: HTTP ${lastStatus} (no apps extracted)`);
     }
 
     case 'get_app_screens': {
