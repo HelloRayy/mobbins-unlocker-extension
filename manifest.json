@@ -1,14 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Mobbin Unlocker",
-  "version": "0.2.0",
-  "description": "View all locked Mobbin screens inline or in focus gallery using your own free Mobbin account.",
+  "version": "0.3.0",
+  "description": "View all locked Mobbin screens inline or in focus gallery, and expose an MCP bridge for AI agents.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "host_permissions": ["https://mobbin.com/*"],
+  "permissions": ["alarms"],
+  "host_permissions": [
+    "https://mobbin.com/*",
+    "https://bytescale.mobbin.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
       "matches": ["https://mobbin.com/*"],

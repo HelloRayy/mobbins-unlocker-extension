@@ -95,8 +95,33 @@ mobbin-unlocker/
 ├── icons/             # 16 / 48 / 128 px icons
 ├── assets/preview.png # README preview
 ├── LICENSE            # MIT
+├── background.js      # MV3 service worker (WebSocket bridge for MCP)
+├── mcp-server/        # Local MCP stdio server + WebSocket bridge
 └── README.md
 ```
+
+## MCP Server (AI Agent Access)
+
+AI agents (Antigravity, Claude Code, Cursor, etc.) can search Mobbin, unlock all PRO screens, and inspect screen images using your active Chrome session via the local MCP bridge.
+
+1. Install MCP server dependencies once:
+   ```bash
+   cd mcp-server && npm install
+   ```
+2. Reload the extension in `chrome://extensions` (Chrome must stay open).
+3. Add the MCP server to your AI client config:
+   ```json
+   {
+     "mcpServers": {
+       "mobbin-unlocker": {
+         "command": "node",
+         "args": ["/home/rayhan/Windows-D/extension/mobbins-unlocker-extension/mcp-server/index.js"]
+       }
+     }
+   }
+   ```
+
+Available tools: `mobbin_status`, `mobbin_search_apps`, `mobbin_get_app_screens`, and `mobbin_get_screen_images`.
 
 ## Development
 
